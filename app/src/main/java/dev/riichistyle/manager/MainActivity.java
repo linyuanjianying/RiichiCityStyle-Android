@@ -20,6 +20,7 @@ import static android.view.ViewGroup.LayoutParams.*;
 
 public final class MainActivity extends Activity {
     private static final String GAME = "com.riichicity.happywoods";
+    private static final String INJECT_PKG = "dev.riichistyle.inject";
     // Source resource fingerprint from the upstream v0.1.3 Windows build.
     private static final String WINDOWS_SHA = "487f9f573f323089f6339bf1bb257105d2e7cd376f1b67ade8b2a0988d757990";
     private static final int PICK = 1, EXPORT = 2;
@@ -29,8 +30,8 @@ public final class MainActivity extends Activity {
     private BackupStore store;
     private SharedPreferences prefs;
     private Uri source;
-    private TextView version, file, detail, message, count, badge;
-    private Button save, history;
+    private TextView version, file, detail, message, count, badge, injectNote;
+    private Button save, history, openInject;
     private ProgressBar progress;
     private BackupStore.Fingerprint checked;
     private String filename, pendingId;
@@ -86,10 +87,9 @@ public final class MainActivity extends Activity {
         progress.setIndeterminate(true);
         message = text(resources,"",13,GREEN,5,false); message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout installBox = card(body,Color.WHITE);
-        text(installBox,"本地装扮",18,INK,0,true);
-        text(installBox,"注入模块留空，当前版本不会更改游戏内装扮。",14,MUTED,5,false);
-        Button install = button(installBox,"安装 / 更新  ·  未接入",false,() -> {});
-        actions.remove(install); enable(install,false);
+        text(installBox,"本地装扮 · LSP 注入",18,INK,0,true);
+        injectNote = text(installBox,"正在检测「一番街本机注入」模块…",14,MUTED,5,false);
+        openInject = button(installBox,"打开一番街本机注入模块",false,this::launchInject);
         LinearLayout backup = card(body,Color.WHITE);
         text(backup,"备份与还原",18,INK,0,true);
         count = text(backup,"",14,MUTED,5,false);
@@ -117,6 +117,22 @@ public final class MainActivity extends Activity {
             long code = Build.VERSION.SDK_INT>=28 ? p.getLongVersionCode() : p.versionCode;
             return "版本 " + p.versionName + "  (" + code + ")";
         } catch (PackageManager.NameNotFoundException e) { return "未检测到此版本"; }
+    }
+    private String injectVersion() {
+        try {
+            PackageInfo p = getPackageManager().getPackageInfo(INJECT_PKG,0);
+            long code = Build.VERSION.SDK_INT>=28 ? p.getLongVersionCode() : p.versionCode;
+            return p.versionName + " (" + code + ")";
+        } catch (PackageManager.NameNotFoundException e) { return null; }
+    }
+    private void launchInject() {
+        try {
+            Intent intent = getPackageManager().getLaunchIntentForPackage(INJECT_PKG);
+            if(intent!=null) startActivity(intent);
+            else dialog("尚未安装注入模块","请先安装配套的「一番街本机注入」(RiichiCityInject.apk)，并在 LSPosed 或 LSPatch 中对麻雀一番街启用。");
+        } catch (RuntimeException e) {
+            dialog("无法打开注入模块",e.getMessage());
+        }
     }
     private void enable(Button b,boolean ok) { b.setEnabled(ok); b.setAlpha(ok ? 1f : .46f); }
     private void update(boolean running,String note) {
@@ -160,6 +176,7 @@ public final class MainActivity extends Activity {
         badge.setText("安卓资源兼容性待验证");
         run("正在查看状态…",() -> {
             String client = gameVersion();
+            String lsp = injectVersion();
             List<BackupStore.Entry> copies = store.list();
             String name = selected == null ? null : nameOf(selected);
             BackupStore.Fingerprint fp=null;
@@ -182,6 +199,13 @@ public final class MainActivity extends Activity {
             final String summary=found ? "已有相同备份，校验通过" : prior ? "当前内容没有匹配的有效备份" : "当前文件尚未备份";
             return () -> {
                 entries=copies; version.setText(client); filename=name; checked=current;
+                if(lsp!=null) {
+                    injectNote.setText("已安装「一番街本机注入」v"+lsp+"。在 LSPosed 或 LSPatch 中勾选麻雀一番街即可在游戏内启用本机装扮覆盖。");
+                    openInject.setText("打开一番街本机注入模块");
+                } else {
+                    injectNote.setText("未检测到「一番街本机注入」模块 (dev.riichistyle.inject)。安装配套 LSP 模块后可在游戏内启用本机装扮。");
+                    openInject.setText("查看 LSP 注入说明");
+                }
                 if(name!=null) file.setText(name);
                 if(current!=null) {
                     detail.setText(Formatter.formatFileSize(this,current.size)+"   ·   SHA-256\n"+current.sha);

@@ -50,21 +50,35 @@ print(s:view().match.head)
 3. 点击“备份当前文件”。备份前后会核对内容，同一来源的相同内容只保留一份，变更后可以另存新版本。应用只保留最近选择的源文件的读取授权。部分文件提供方可能需要再次授权。
 4. 通过“查看备份 / 还原副本”选择历史记录，校验通过后使用系统选择器另存为副本。请保留足够存储空间。卸载或清除应用数据将移除内部备份，重要文件请先导出。
 
+## LSP 注入模块（一番街本机注入）
+
+工程下的 `lsp/` 目录提供独立的 LSPosed / LSPatch 注入模块（包名 `dev.riichistyle.inject`，产物 `RiichiCityInject-0.1.3-lsp.1.apk`），用于在 Android 端麻雀一番街（`com.riichicity.happywoods`）进程内挂载上游 v0.1.3 的 [local_cosmetics.lua](lsp/assets/local_cosmetics.lua)（装扮核心 v14）：
+
+1. 安装 `RiichiCityInject-0.1.3-lsp.1.apk`。
+2. 在 **LSPosed** 中启用「一番街本机注入」并勾选作用域「麻雀一番街」（`com.riichicity.happywoods`），或使用 **LSPatch** 将该模块嵌入一番街 APK。
+3. 强行停止并重新启动麻雀一番街。
+4. 在游戏原有的角色、造型、背包和装扮方案界面直接选用全部角色、造型、头像、头像框、称号、桌布、牌背、立直棒与对局特效。本地选择按游戏账号保存在客户端 `PlayerPrefs` 中，仅本机视角可见，不改动服务器拥有物、抽卡、货币或真实契约进度，也不改写磁盘上的客户端资源包。
+
+模块采用双通道内存注入（`libriichiinject.so`，`arm64-v8a`）：
+- 通过 `dl_iterate_phdr` 跨 Android linker namespace 解析并内联 Hook Lua 运行时加载入口（`luaL_loadbufferx` / `luaL_loadbuffer` / `toluaL_loadbuffer` / `xluaL_loadbuffer` / `luaL_loadstring`）。
+- 同时通过 IL2CPP 运行时 API 解析并内联 Hook `UnityEngine.TextAsset::get_text` 与 `get_bytes`，在客户端读取 `lua_network` 脚本（含 `this.MjGamePost` 与 `BroadcastHandle` / `OnRecvMsg`）时按上游 `build.py` 规则在内存中完成挂载。
+
 ## 移植范围
 
 - 原版桌面窗口和目录识别改用 Android 原生界面、PackageManager 和系统文档选择器。识别包名 com.riichicity.happywoods。
 - 原版文件状态检查、备份、恢复流程改为面向已授权文件。还原仅另存副本，不覆盖游戏文件。Android 备份格式独立，不读取 Windows 恢复记录。
-- 注入部分按要求留空。“安装 / 更新”禁用。未包含上游装扮脚本、客户端资源改写或游戏内装扮功能。没有申请网络、全部文件访问或 Root 权限。
+- 管理端本体不包含直接改写游戏安装目录的权限；游戏内本机装扮由配套的独立 LSP 模块 `dev.riichistyle.inject` 在内存解码层完成注入，管理端的“客户端与备份”页面可检测并一键跳转打开注入模块。
 
 ## 构建和验证
 
-在工程根目录执行以下命令。需要 Linux、JDK 17 或 21、Python 3、Android SDK Platform 35、Build Tools 35.0.0 和 zipalign。在本机 ARM64 Ubuntu 中使用 qemu-x86_64 运行 SDK 中的 aapt2.real。标准 x86_64 SDK 直接使用 aapt2。
+在工程根目录执行以下命令。需要 Linux、JDK 17 或 21、Python 3、g++、clang/lld、Android SDK Platform 35、Build Tools 35.0.0、Android NDK r27c 和 zipalign。在本机 ARM64 Ubuntu 中使用 qemu-x86_64 运行 SDK 中的 aapt2.real。标准 x86_64 SDK 直接使用 aapt2。
 
 ```sh
 export ANDROID_HOME=/path/to/android-sdk
+export ANDROID_NDK_HOME=/path/to/android-ndk
 bash build.sh
 ```
 
-脚本先执行纯 Java 测试，再构建 APK，并验证签名和对齐。输出位于 build/run-*/。本机构建测试签名存放在 build/local.p12，请勿公开分发密钥。源码包不含签名私钥，换环境后生成的新签名无法直接覆盖已安装版本。准备卸载前请先导出备份。
+脚本依次执行管理端 Java/Lua 单元测试、构建管理端 APK（`RiichiCityStyle-0.1.3-android.4.apk`），再执行 LSP 注入模块的 Lua 载荷测试与 C++ 原生单元测试（补丁核心、ELF 符号解析、AArch64 内联 Hook），最后交叉编译 `libriichiinject.so` 并打包签名 `RiichiCityInject-0.1.3-lsp.1.apk`。输出位于 build/run-*/。本机构建测试签名存放在 build/local.p12，请勿公开分发密钥。源码包不含签名私钥，换环境后生成的新签名无法直接覆盖已安装版本。准备卸载前请先导出备份。
 
 测试范围涵盖完整性、去重、来源隔离、恢复和损坏拦截，不含真机界面或游戏客户端兼容性测试。

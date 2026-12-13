@@ -1,9 +1,10 @@
 RiichiCityStyle Android manager, modified Android port (2026).
 Based on the manager workflow of RiichiCityStyle v0.1.3, Apache-2.0.
 https://github.com/btlstar/RiichiCityStyle/tree/v0.1.3
-Changes include a native Android UI and document-based local backup management.
-The bundled wardrobe.lua adapts local appearance selection, skin memory and avatar rules from local_cosmetics.lua. No game assets are bundled.
+Changes include a native Android UI, document-based local backup management, and the companion LSPosed/LSPatch injection module (lsp/).
+The bundled wardrobe.lua adapts local appearance selection, skin memory and avatar rules from local_cosmetics.lua, and lsp/assets/local_cosmetics.lua carries the upstream local-cosmetics script. No game assets are bundled.
 LuaJ 3.0.1 is included under its MIT license, see app/src/main/assets/LUAJ-LICENSE.txt.
+Xposed Bridge API 82 (libs/api-82.jar, compile-only) is licensed under Apache-2.0.
 
 Upstream attribution follows.
 

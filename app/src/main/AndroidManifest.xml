@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.riichistyle.manager" android:versionCode="4" android:versionName="0.1.3-android.4">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
-    <queries><package android:name="com.riichicity.happywoods" /></queries>
+    <queries>
+        <package android:name="com.riichicity.happywoods" />
+        <package android:name="dev.riichistyle.inject" />
+    </queries>
     <application android:label="一番街装扮管理" android:icon="@drawable/tile" android:theme="@style/App" android:allowBackup="false" android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="false" />
         <activity android:name=".StyleActivity" android:exported="true">
