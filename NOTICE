@@ -1,0 +1,30 @@
+RiichiCityStyle Android manager, modified Android port (2026).
+Based on the manager workflow of RiichiCityStyle v0.1.3, Apache-2.0.
+https://github.com/btlstar/RiichiCityStyle/tree/v0.1.3
+Changes include a native Android UI and document-based local backup management.
+The bundled wardrobe.lua adapts local appearance selection, skin memory and avatar rules from local_cosmetics.lua. No game assets are bundled.
+LuaJ 3.0.1 is included under its MIT license, see app/src/main/assets/LUAJ-LICENSE.txt.
+
+Upstream attribution follows.
+
+RiichiCityStyle
+Copyright 2026 RiichiCityStyle contributors.
+
+Local-cosmetics Lua, resource builder and recovery installer originate from
+btlstar/AkagiPlus, plugins/riichicity_local, commit
+26d216c34ecff4ef88eeaf15d0f84d777e310db2, under Apache-2.0:
+https://github.com/btlstar/AkagiPlus
+
+The original internal Lua identifiers and local preference keys are retained
+for compatibility with existing local selections and restoration records.
+Desktop-manager patterns and build tooling are adapted from
+btlstar/ZhangxinPlus, Apache-2.0:
+https://github.com/btlstar/ZhangxinPlus
+
+RiichiCityStyle is an independent local-cosmetics plugin. It does not include the
+RiichiCityUnlock executable, authorization data or paid service components,
+and does not represent or claim affiliation with that project's author.
+
+UnityPy (MIT), Python and bundled dependencies retain their own licenses,
+included in the portable package's LICENSES directory.
+Game clients and game assets are not distributed by this project.
