@@ -1,1 +1,14 @@
 build/
+__pycache__/
+*.py[cod]
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pem
+*.key
+*.apk
+*.idsig
+.env
+.env.*
+local.properties

@@ -1,0 +1,3 @@
+d3da2be6bccff044fdb82f7e59b2f253885ee5431a0e13cb50766602e24332e8  RiichiCityInject-0.1.3-lsp.6.apk
+a207ecf9fb86b836ed7f3f10f714a6718139c925cca95794e9b6b7090c874d0c  RiichiCityInject-0.1.3-lsp.6-source.zip
+acdf0cb1944b5db04671a121e034b8d7cd24937954951434daa3f6706b0f3fe0  RiichiCityInject-0.1.3-lsp.6-acceptance.md

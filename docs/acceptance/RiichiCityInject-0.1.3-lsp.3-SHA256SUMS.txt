@@ -1,0 +1,3 @@
+e424acf9be1d4596becf27f6d080d9b0c77c417b71b3a6fa3dcc7c59f2fa112c  RiichiCityInject-0.1.3-lsp.3.apk
+1097971022ba8da32bef3995645a415ce219ae9f23ffd8c2e18104a015b6ae23  RiichiCityInject-0.1.3-lsp.3-source.zip
+21154ae4c406ccefd3cb0cfc373cd77ce0624be39a0609c96dd394f9a51bfa04  RiichiCityInject-0.1.3-lsp.3-acceptance.md

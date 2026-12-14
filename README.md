@@ -1,4 +1,6 @@
-# RiichiCityStyle Android 管理端
+# RiichiCityStyle Android 管理端与独立模块
+
+**换机接手**　先读[换机说明](HANDOFF.md)和[第 6 版任务清单](HANDOFF-LSP-V6-2026-12-14.md)。当前仓库包含管理器第 25 版与 LSP 第 6 版，两个目标可分别构建。
 
 基于 [RiichiCityStyle v0.1.3](https://github.com/btlstar/RiichiCityStyle/tree/v0.1.3) 管理流程的 Java 原生移植。当前管理端版本 0.1.3-android.25，最低 Android 8.0，目标 Android 15。与上游项目及游戏官方无隶属关系。
 
@@ -56,7 +58,7 @@ Akagi 与 Mortal 的单文件 ONNX 上限均为 300 MiB，Akagi safetensors 上�
 
 - 进入「离线复盘」，选三麻或四麻，点「填入示例」和「分析手牌」。也可导入本地 MJAI 或一番街事件 JSONL。详见[输入格式和移植进度](PORT.md)。
 - 进入「图片 MOD」，选择目标角色与造型，导入个人 PNG、目录或 ZIP 后手动启用。通过「装扮工作室 → 搭配预览」查看效果。图片仅供管理器使用。
-- 使用 `MANAGER_ONLY=1 bash build.sh` 单独构建管理器。默认打包 ARM64。通过 `MANAGER_ABIS=arm64-v8a,armeabi-v7a,x86,x86_64` 打包管理器通用版。原有独立 LSP 模块未作修改。
+- 使用 `MANAGER_ONLY=1 bash build.sh` 单独构建管理器。默认打包 ARM64。通过 `MANAGER_ABIS=arm64-v8a,armeabi-v7a,x86,x86_64` 打包管理器通用版。单独构建管理器时不会打包 LSP 模块。
 
 ## 装扮工作室使用方法
 
@@ -108,22 +110,15 @@ print(s:view().match.head)
 
 ## LSP 注入模块（一番街本机注入）
 
-工程下的 `lsp/` 目录提供独立的 LSPosed / LSPatch 注入模块（包名 `dev.riichistyle.inject`，产物 `RiichiCityInject-0.1.3-lsp.1.apk`），用于在 Android 端麻雀一番街（`com.riichicity.happywoods`）进程内挂载上游 v0.1.3 的 [local_cosmetics.lua](lsp/assets/local_cosmetics.lua)（装扮核心 v14）：
+独立模块 `dev.riichistyle.inject` 当前为 `0.1.3-lsp.6`，支持 Android 8.0 及以上 ARM64。运行 `LSP_ONLY=1 bash build.sh` 可单独构建。使用方法见[模块说明](lsp/README.md)，限制与测试证据见[第 6 版验收记录](docs/acceptance/RiichiCityInject-0.1.3-lsp.6-acceptance.md)。
 
-1. 安装 `RiichiCityInject-0.1.3-lsp.1.apk`。
-2. 在 **LSPosed** 中启用「一番街本机注入」并勾选作用域「麻雀一番街」（`com.riichicity.happywoods`），或使用 **LSPatch** 将该模块嵌入一番街 APK。
-3. 强行停止并重新启动麻雀一番街。
-4. 在游戏原有的角色、造型、背包和装扮方案界面直接选用全部角色、造型、头像、头像框、称号、桌布、牌背、立直棒与对局特效。本地选择按游戏账号保存在客户端 `PlayerPrefs` 中，仅本机视角可见，不改动服务器拥有物、抽卡、货币或真实契约进度，也不改写磁盘上的客户端资源包。
-
-模块采用双通道内存注入（`libriichiinject.so`，`arm64-v8a`）：
-- 通过 `dl_iterate_phdr` 跨 Android linker namespace 解析并内联 Hook Lua 运行时加载入口（`luaL_loadbufferx` / `luaL_loadbuffer` / `toluaL_loadbuffer` / `xluaL_loadbuffer` / `luaL_loadstring`）。
-- 同时通过 IL2CPP 运行时 API 解析并内联 Hook `UnityEngine.TextAsset::get_text` 与 `get_bytes`，在客户端读取 `lua_network` 脚本（含 `this.MjGamePost` 与 `BroadcastHandle` / `OnRecvMsg`）时按上游 `build.py` 规则在内存中完成挂载。
+第 6 版保留第 5 版的启动诊断和窗口清理逻辑。游戏内原生装扮仍处于暂停状态。助手需要手动校准，完整免校准读取及实局动作确认仍待完成。真机操作由用户自行完成。
 
 ## 移植范围
 
 - 原版桌面窗口和目录识别改用 Android 原生界面、PackageManager 和系统文档选择器。识别包名 com.riichicity.happywoods。
 - 原版文件状态检查、备份、恢复流程改为面向已授权文件。还原仅另存副本，不覆盖游戏文件。Android 备份格式独立，不读取 Windows 恢复记录。
-- 管理端本体不包含直接改写游戏安装目录的权限；游戏内本机装扮由配套的独立 LSP 模块 `dev.riichistyle.inject` 在内存解码层完成注入，管理端的“客户端与备份”页面可检测并一键跳转打开注入模块。
+- 管理端本体不包含直接改写游戏安装目录的权限；管理端的“客户端与备份”页面可检测并一键跳转打开注入模块。
 
 ## 构建和验证
 
@@ -135,6 +130,6 @@ export ANDROID_NDK_HOME=/path/to/android-ndk
 bash build.sh
 ```
 
-脚本依次执行管理端 Java/Lua 单元测试、构建管理端 APK（`RiichiCityStyle-0.1.3-android.25.apk`），再执行 LSP 注入模块的 Lua 载荷测试与 C++ 原生单元测试（补丁核心、ELF 符号解析、AArch64 内联 Hook），最后交叉编译 `libriichiinject.so` 并打包签名 `RiichiCityInject-0.1.3-lsp.1.apk`。输出位于 build/run-*/。本机构建测试签名存放在 build/local.p12，请勿公开分发密钥。源码包不含签名私钥，换环境后生成的新签名无法直接覆盖已安装版本。准备卸载前请先导出备份。
+脚本依次执行管理端 Java/Lua 单元测试、构建管理端 APK（`RiichiCityStyle-0.1.3-android.25.apk`），再执行 LSP 注入模块的 Lua 载荷测试与 C++ 原生单元测试（补丁核心、ELF 符号解析、AArch64 内联 Hook），最后交叉编译 `libriichiinject.so` 并打包签名 `RiichiCityInject-0.1.3-lsp.6.apk`。输出位于 build/run-*/。本机构建测试签名存放在 build/local.p12，请勿公开分发密钥。源码包不含签名私钥，换环境后生成的新签名无法直接覆盖已安装版本。准备卸载前请先导出备份。
 
 测试范围涵盖完整性、去重、来源隔离、恢复和损坏拦截，不含真机界面或游戏客户端兼容性测试。

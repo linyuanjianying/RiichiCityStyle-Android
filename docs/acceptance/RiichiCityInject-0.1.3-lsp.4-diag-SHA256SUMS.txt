@@ -1,0 +1,3 @@
+cfafa009c90b3ea260d47e366d40263a0353982cb19091e9f4359db84a6973df  RiichiCityInject-0.1.3-lsp.4-diag.apk
+98ffed95739434eedaf7d658cb23c60d7050b047291d42283b4823926b376862  RiichiCityInject-0.1.3-lsp.4-diag-source.zip
+c2882466a0281e668c538ec2028307165e073fb52570b958065da12b21697c1c  RiichiCityInject-0.1.3-lsp.4-diag-acceptance.md
