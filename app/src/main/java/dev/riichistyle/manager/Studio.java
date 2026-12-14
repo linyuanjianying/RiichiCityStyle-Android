@@ -124,7 +124,8 @@ final class Studio {
     void preview(Look look,boolean table){
         LuaStyle.Display m=LuaStyle.view(look);
         String role=table?m.role:look.role,skin=table?m.skin:look.skin;
-        String pic=a.media.getString("P"+role+"\t"+skin,null);
+        Uri portrait=PortraitActivity.image(a,role,skin);
+        String pic=portrait==null?a.media.getString("P"+role+"\t"+skin,null):portrait.toString();
         String backdrop=table?"桌布":"大厅背景";
         String back=a.media.getString(artKey(backdrop,look.value(backdrop)),null);
         ScrollView scroll=new ScrollView(a);LinearLayout root=new LinearLayout(a);root.setOrientation(LinearLayout.VERTICAL);
@@ -132,7 +133,18 @@ final class Studio {
         FrameLayout stage=new FrameLayout(a);stage.setBackground(a.bg(INK,16));stage.setClipToOutline(true);
         root.addView(stage,new LinearLayout.LayoutParams(MATCH_PARENT,a.dp(260)));
         layer(stage,back,true,Gravity.CENTER,MATCH_PARENT,MATCH_PARENT);
-        if(pic!=null)layer(stage,pic,false,Gravity.TOP|Gravity.CENTER_HORIZONTAL,MATCH_PARENT,a.dp(table?170:260));
+        if(pic!=null){
+            layer(stage,pic,false,Gravity.TOP|Gravity.CENTER_HORIZONTAL,MATCH_PARENT,a.dp(table?170:260));
+            if(portrait!=null){
+                View image=stage.getChildAt(stage.getChildCount()-1);
+                android.content.SharedPreferences p=PortraitActivity.prefs(a);
+                String id=portrait.getPath();
+                float scale=p.getInt("缩放"+id,100)/100f;
+                image.setScaleX(scale);image.setScaleY(scale);
+                image.setTranslationX((p.getInt("水平"+id,100)-100)*3);
+                image.setTranslationY((p.getInt("垂直"+id,100)-100)*3);
+            }
+        }
         else{
             TextView title=new TextView(a);title.setGravity(Gravity.CENTER);title.setText(role+"\n"+skin);title.setTextSize(19);title.setTextColor(WHITE);title.setShadowLayer(5,0,2,Color.BLACK);
             stage.addView(title,new FrameLayout.LayoutParams(MATCH_PARENT,a.dp(table?170:260)));

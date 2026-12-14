@@ -70,7 +70,7 @@ public final class MainActivity extends Activity {
         });
         text(body,"RIICHI CITY STYLE    /    ANDROID",12,GREEN,6,true).setLetterSpacing(.11f);
         TextView title = text(body,"客户端与备份",26,INK,6,true);
-        button(body,"‹ 返回装扮管理",false,this::finish);
+        button(body,"‹ 返回",false,this::finish);
         Drawable icon = getDrawable(R.drawable.tile); icon.setBounds(0,0,dp(36),dp(36));
         title.setCompoundDrawables(null,null,icon,null); title.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout status = card(body,INK);
@@ -96,7 +96,7 @@ public final class MainActivity extends Activity {
         save = button(backup,"备份当前文件",true,this::backup);
         history = button(backup,"查看备份 / 还原副本",false,this::showHistory);
         text(backup,"备份保存在本应用内，卸载时会清除。还原会另存为新文件，保留原件。",13,MUTED,12,false);
-        text(body,"RiichiCityStyle   ·   0.1.3-android.4",12,MUTED,20,false).setGravity(Gravity.CENTER);
+        text(body,"RiichiCityStyle   ·   0.1.3-android.25",12,MUTED,20,false).setGravity(Gravity.CENTER);
         setContentView(scroll);
     }
     @Override public void onCreate(Bundle state) {

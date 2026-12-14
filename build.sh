@@ -26,30 +26,71 @@ javac -encoding UTF-8 -cp "$core" -d "$out/tests" "$java_src/Wardrobe.java" "$ja
 for suite in WardrobeTest LuaTest StudioTest; do
  java -cp "$out/tests:$core" "dev.riichistyle.manager.$suite" "$src/assets/catalog.tsv" "$src/assets/wardrobe.lua"
 done
+python3 -B tools/test_compact_mortal_checkpoint.py
+json=libs/android-json-test.jar
+ort=libs/onnxruntime-android-1.30.0.aar
+printf '%s  %s\n' dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79 "$json" \
+ e7fb945e402205f6db858d65bb78d2bdb0812317b383976c9e3bceb4862c73f1 "$ort" \
+ 4f858939577d0fadd23ca484224ba77e6e1890c898c7b74b350915924d90a895 "$src/assets/akagi/akagi3p.safetensors" \
+ 33c20aaba3f349ef689df73b726224804dc4aaff99922093d8f30cc38d709a1d "$src/assets/akagi/akagi4p.safetensors" | sha256sum -c -
+javac -encoding UTF-8 --release 8 -cp "$json" -d "$out/tests" \
+ "$java_src"/{Akagi,Hand,Replay,CityRecord,Review,TurnOptions,ResponseOptions,Defense,AgariRate,WaitScore,ScoreCard,AuditLog,ImportTrace,PortraitPack,ReleaseInfo,OpponentNames,OverlayState,OverlayText,ReplayDocument,HubState,ReplayShare}.java tests/{Study,Replay,CityRecord,Defense,Agari,Score,Turn,Response,Audit,Portrait,Release,Overlay,ReplayDocument,Hub,ReplayShare}Test.java
+for suite in StudyTest ReplayTest CityRecordTest DefenseTest AgariTest ScoreTest TurnTest ResponseTest AuditTest PortraitTest ReleaseTest OverlayTest ReplayDocumentTest HubTest ReplayShareTest; do
+ java -cp "$out/tests:$json" "dev.riichistyle.manager.$suite"
+done
+python3 - "$ort" "$out/ort.jar" <<'PY'
+import zipfile,sys
+with zipfile.ZipFile(sys.argv[1]) as src,open(sys.argv[2],'xb') as dst:dst.write(src.read('classes.jar'))
+PY
+if [[ -n ${ORT_JVM_JAR:-} ]]; then
+ printf '%s  %s\n' 57d8cedf6f0c8fd6d50ed65c17bf9939f55a4512f4a1f3e732023d258f262ac6 "$ORT_JVM_JAR" | sha256sum -c -
+ python3 tests/export_akagi.py "$out/tests"
+ policy_cp="$out/tests:$ORT_JVM_JAR:$json:$jarfile"
+ javac --release 8 -encoding UTF-8 -cp "$policy_cp" -d "$out/tests" "$java_src/PolicyStore.java" tests/PolicyTest.java
+ java -cp "$policy_cp" dev.riichistyle.manager.PolicyTest "$out/tests"
+ bash tests/mortal-host.sh tests/model-fixtures
+fi
 aapt=("$bt/aapt2")
 if [[ -x "$bt/aapt2.real" && $(uname -m) == aarch64 ]]; then aapt=(qemu-x86_64 "$bt/aapt2.real"); fi
 "${aapt[@]}" compile --dir "$src/res" -o "$out/res.zip"
 "${aapt[@]}" link -I "$jarfile" --manifest "$src/AndroidManifest.xml" --java "$out/gen" -o "$out/resources.apk" -A "$src/assets" "$out/res.zip"
-javac -encoding UTF-8 --release 8 -classpath "$jarfile:$core" -d "$out/classes" "$java_src"/*.java "$out/gen/dev/riichistyle/manager/R.java"
+javac -encoding UTF-8 --release 8 -classpath "$jarfile:$core:$out/ort.jar" -d "$out/classes" "$java_src"/*.java "$out/gen/dev/riichistyle/manager/R.java"
 jar cf "$out/code.jar" -C "$out/classes" .
-java -XX:ActiveProcessorCount=2 -Xmx768m -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$jarfile" --output "$out/dex" "$out/code.jar" "$core"
-python3 - "$out" <<'PY'
+java -XX:ActiveProcessorCount=2 -Xmx768m -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$jarfile" --output "$out/dex" "$out/code.jar" "$core" "$out/ort.jar"
+bash offline-engine/build-native.sh "$out/native-review" "${MANAGER_ABIS:-arm64-v8a}"
+python3 - "$out" "$ort" "${MANAGER_ABIS:-arm64-v8a}" <<'PY'
 import zipfile,sys,pathlib
 p=pathlib.Path(sys.argv[1])
-with zipfile.ZipFile(p/'resources.apk','a') as z:z.write(p/'dex/classes.dex','classes.dex',compress_type=zipfile.ZIP_DEFLATED)
+abis=sys.argv[3].split(',')
+assert len(abis)==len(set(abis)) and set(abis)<=set('arm64-v8a armeabi-v7a x86 x86_64'.split())
+with zipfile.ZipFile(p/'resources.apk','a',compression=zipfile.ZIP_DEFLATED) as z,zipfile.ZipFile(sys.argv[2]) as ort:
+ for dex in (p/'dex').glob('classes*.dex'):z.write(dex,dex.name)
+ for abi in abis:
+  z.write(p/'native-review'/abi/'libcityreview.so', f'lib/{abi}/libcityreview.so')
+  for lib in ('libonnxruntime.so','libonnxruntime4j_jni.so'):
+   z.writestr(f'lib/{abi}/{lib}',ort.read(f'jni/{abi}/{lib}'))
 PY
 align=$bt/zipalign
 if command -v zipalign >/dev/null; then align=zipalign; fi
 "$align" -p 4 "$out/resources.apk" "$out/aligned.apk"
-if [[ ! -f build/local.p12 ]]; then
+manager_store=${MANAGER_SIGNING_STORE:-build/local.p12}
+if [[ -n ${MANAGER_SIGNING_STORE:-} && ( ! -f "$manager_store" || ${MANAGER_ONLY:-0} != 1 ) ]]; then
+ printf '%s\n' 'MANAGER_SIGNING_STORE must be an existing file and requires MANAGER_ONLY=1' >&2
+ exit 1
+fi
+if [[ ! -f "$manager_store" ]]; then
  keytool -genkeypair -keystore build/local.p12 -storepass android -keypass android -alias local -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=RiichiStyle Android Local Build' -storetype PKCS12
 fi
-apk="$out/RiichiCityStyle-0.1.3-android.4.apk"
-java -jar "$bt/lib/apksigner.jar" sign --ks build/local.p12 --ks-pass pass:android --out "$apk" "$out/aligned.apk"
+suffix=''
+if [[ ${MANAGER_ABIS:-arm64-v8a} == 'arm64-v8a,armeabi-v7a,x86,x86_64' ]]; then suffix=-universal; fi
+apk="$out/RiichiCityStyle-0.1.3-android.25${suffix}.apk"
+java -jar "$bt/lib/apksigner.jar" sign --ks "$manager_store" --ks-pass pass:android --out "$apk" "$out/aligned.apk"
 java -jar "$bt/lib/apksigner.jar" verify --verbose "$apk"
 "$align" -c -p 4 "$apk"
 "${aapt[@]}" dump badging "$apk"
 sha256sum "$apk"
+
+if [[ ${MANAGER_ONLY:-0} == 1 ]]; then exit 0; fi
 
 # --------------------------------------------------------- LSP Inject Module
 lsp_src=lsp

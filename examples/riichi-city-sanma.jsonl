@@ -1,0 +1,9 @@
+{"cmd":"cmd_game_start","data":{"quan_feng":49,"bao_pai_card":145,"dealer_pos":0,"user_info_list":[{"user_id":1,"hand_points":35000},{"user_id":2,"hand_points":35000},{"user_id":3,"hand_points":35000}],"hand_cards":[33,41,1,2,3,261,6,7,17,18,19,49,49,277]}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":11,"user_id":1,"card":277,"move_cards_pos":[14]}]}}
+{"cmd":"cmd_in_card_brc","data":{"user_id":2,"card":0}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":11,"user_id":2,"card":129,"move_cards_pos":[14]}]}}
+{"cmd":"cmd_in_card_brc","data":{"user_id":3,"card":0}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":11,"user_id":3,"card":9}]}}
+{"cmd":"cmd_send_current_action","data":{"in_card":97}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":13,"user_id":1,"card":97}]}}
+{"cmd":"cmd_send_current_action","data":{"in_card":33}}

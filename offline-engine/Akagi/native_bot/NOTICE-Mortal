@@ -1,0 +1,31 @@
+Selected Mortal support was adapted from linyuanjianying/lsp-majsoul-unlock,
+v0.9.3 (721192d70259bdb7e61d5199d6ddd1b12be12b83) and selected fixes through
+d6dfcd828506e27cfdab55d7d78dba56e00e5f6d. Contributor: linyuanjianying.
+
+The Mortal observation and network ports reference and reproduce portions of
+Equim-chan/Mortal (https://github.com/Equim-chan/Mortal), licensed under the
+GNU Affero General Public License version 3. That license is included in
+hook-probe/src/main/assets/licenses/Mortal-LICENSE.txt.
+
+Mortal-derived modules: mortal.rs, mortal_obs.rs, state_features.rs,
+state_features_3p.rs and their associated feature-table adaptations.
+sanma_sp.rs integrates the native algorithm subset in external/mortal-sp,
+selected from Mateces/mortal-sanma commit bf69bc320d6072bbeae2abfdc57bf876a5bab2e3
+(AGPL-3.0-or-later). Its NOTICE, LICENSE and upstream source hashes are retained.
+Existing Akagi code retains its Apache-2.0 notices. The repository root's
+GPL-3.0 license is preserved; this notice identifies the additional upstream
+terms for the Mortal-derived components.
+
+Integration changes by YeFeng233: experimental Mortal v4 imports for four
+players (1012 channels / 46 actions) and sanma (775 channels / 44 actions);
+fix feature, ranking, masking and activation behavior. Sanma network validation
+also references Mateces/mortal-sanma (https://github.com/Mateces/mortal-sanma).
+Validated custom models require explicit user opt-in for unattended execution.
+Models and weights are not supplied by this integration. The original authors
+do not endorse this application.
+
+Additional four-player v3 integration references Equim-chan/Mortal commit
+0cff2b52982be5b1163aa9a62fb01f03ce91e0d2, specifically mortal/model.py and
+libriichi/src/{consts.rs,state/obs_repr.rs}. It adds the 934-channel RBF
+observation layout and independent Mish value/advantage MLPs. No upstream
+or user-supplied model weights are redistributed by these changes.

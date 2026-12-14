@@ -1,0 +1,15 @@
+Selected from Mateces/mortal-sanma, commit bf69bc320d6072bbeae2abfdc57bf876a5bab2e3.
+https://github.com/Mateces/mortal-sanma
+Derived from Equim-chan/Mortal, AGPL-3.0-or-later. LICENSE is included.
+Original algorithm attribution and source links remain in the selected files.
+upstream-files.json records the original source hashes before local changes.
+
+Integration by YeFeng233: native-only subset without Python or WASM bindings;
+the immutable agari lookup table uses std::collections::HashMap instead of
+BoomHashMap, preserving the keys, values and lookup results. Sanma model
+compatibility is checked against Akagi's pinned 775-channel reference.
+Tile.next uses sanma's 1m/9m dora cycle. Tile.prev intentionally retains the
+old reference's uradora-estimation behavior. The separate calc_yonma entry
+uses four-player payments and dora order from Equim-chan/Mortal commit
+0cff2b52982be5b1163aa9a62fb01f03ce91e0d2 and runs its two EV fixtures.
+No model weights are included. Upstream authors do not endorse this application.

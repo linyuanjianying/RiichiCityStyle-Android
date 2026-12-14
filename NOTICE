@@ -6,6 +6,35 @@ The bundled wardrobe.lua adapts local appearance selection, skin memory and avat
 LuaJ 3.0.1 is included under its MIT license, see app/src/main/assets/LUAJ-LICENSE.txt.
 Xposed Bridge API 82 (libs/api-82.jar, compile-only) is licensed under Apache-2.0.
 
+Android manager 0.1.3-android.25 includes independent Java riichi scoring and
+uses Akagi native_bot action_codec indices for offline draw and discard-response options. The
+optional mahjong 1.4.0 reference calculator is used only in tests and is not bundled.
+This Android manager adds a local study UI and Java implementations of
+model inference, replay conversion, defense analysis and the tenpai win-rate
+estimator (adapted tables and rules from analysis/data/agari.rs and agari_rate.rs). Akagi v3 by Shinkuan
+(Apache-2.0, commit 81f530639cf10740ca1876df827d3c08efbe1175), including
+unmodified bundled Akagi weights and parity fixtures via lsp-majsoul-unlock
+eef9fbd, and the riichi_city offline event mapping from the same Akagi revision.
+See app/src/main/assets/akagi/LICENSE.txt and NOTICE for attribution including
+mahjong-helper. https://github.com/shinkuan/Akagi
+ONNX Runtime Android 1.30.0 by Microsoft (MIT), see app/src/main/assets/ort/
+LICENSE and ThirdPartyNotices.txt. https://github.com/microsoft/onnxruntime
+Android JSON (com.vaadin.external.google:android-json:0.0.20131108.vaadin1)
+is a test-only dependency from Android Open Source Project, Apache-2.0.
+The combined manager with Mortal is distributed under GNU AGPL version 3.
+The original Android manager and Akagi files retain their Apache-2.0 terms.
+Mortal is AGPL-3.0-only and mortal-sp is AGPL-3.0-or-later. See
+app/src/main/assets/mortal for terms, integration changes and attribution.
+No trained Mortal weights, Majsoul unlock catalog or game APK are included.
+Only in the source archive: tests/model-fixtures contains synthetic ONNX test
+assets from linyuanjianying/lsp-majsoul-unlock eef9fbd, distributed with its
+GPL-3.0 license in tests/model-fixtures/COPYING.
+
+The optional desktop converter tools/compact_mortal_checkpoint.py is adapted
+from linyuanjianying/lsp-majsoul-unlock eef9fbd (GPL-3.0, tools/COPYING).
+It adds archive limits and verifies staged weights before publishing a new file.
+PyTorch is an optional user-installed dependency, not included in the APK.
+
 Upstream attribution follows.
 
 RiichiCityStyle

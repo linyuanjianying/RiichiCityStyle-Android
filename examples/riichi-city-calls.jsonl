@@ -1,0 +1,16 @@
+{"cmd":"cmd_game_start","data":{"quan_feng":49,"bao_pai_card":145,"dealer_pos":0,"user_info_list":[{"user_id":1,"hand_points":25000},{"user_id":2,"hand_points":25000},{"user_id":3,"hand_points":25000},{"user_id":4,"hand_points":25000}],"hand_cards":[1,2,3,4,261,5,17,18,19,49,49,41,33]}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":11,"user_id":1,"card":1,"move_cards_pos":[14]},{"action":2,"user_id":2,"card":1,"group_cards":[2,3]}]}}
+{"cmd":"cmd_send_current_action","data":{"in_card":0}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":11,"user_id":2,"card":41,"move_cards_pos":[9]}]}}
+{"cmd":"cmd_in_card_brc","data":{"user_id":3,"card":0}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":11,"user_id":3,"card":5,"move_cards_pos":[14]},{"action":5,"user_id":2,"card":5,"group_cards":[261,5]},{"action":11,"user_id":2,"card":33,"move_cards_pos":[6]}]}}
+{"cmd":"cmd_in_card_brc","data":{"user_id":3,"card":0}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":11,"user_id":3,"card":65,"move_cards_pos":[14]}]}}
+{"cmd":"cmd_in_card_brc","data":{"user_id":4,"card":0}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":11,"user_id":4,"card":81,"move_cards_pos":[14]}]}}
+{"cmd":"cmd_in_card_brc","data":{"user_id":1,"card":0}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":11,"user_id":1,"card":97,"move_cards_pos":[14]}]}}
+{"cmd":"cmd_send_current_action","data":{"in_card":5}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":9,"user_id":2,"card":5}]}}
+{"cmd":"cmd_send_current_action","data":{"in_card":2}}
+{"cmd":"cmd_game_action_brc","data":{"action_info":[{"action":11,"user_id":2,"card":4,"move_cards_pos":[2]}]}}

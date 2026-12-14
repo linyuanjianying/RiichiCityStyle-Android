@@ -1,0 +1,78 @@
+name: Verify and deliver manager releases
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Operation on the current manager version
+        type: choice
+        options: [preview, check-bot, publish, confirmed-sent, confirmed-unsent]
+        default: preview
+      receipt:
+        description: APK SHA-256 for manual reconciliation only
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  statuses: write
+
+concurrency:
+  group: riichistyle-telegram-delivery
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+        (inputs.mode == 'preview' || vars.TELEGRAM_RELEASE_ENABLED == 'true')) ||
+      (github.event_name == 'release' && !github.event.release.prerelease &&
+        github.event.repository.visibility == 'public' && vars.TELEGRAM_RELEASE_ENABLED == 'true' &&
+        vars.TELEGRAM_AUTO_PUBLISH == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      MODE: ${{ github.event_name == 'release' && 'publish' || inputs.mode || 'preview' }}
+      RELEASE_TAG: ${{ github.event.release.tag_name }}
+      PREVIOUS_TAG: ${{ vars.MANAGER_PREVIOUS_TAG }}
+      PREVIOUS_SHA256: ${{ vars.MANAGER_PREVIOUS_SHA256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Install verification tools
+        run: |
+          sdkmanager 'build-tools;35.0.0'
+          python3 -m venv "$RUNNER_TEMP/delivery"
+          echo "$RUNNER_TEMP/delivery/bin" >> "$GITHUB_PATH"
+      - name: Verify release without Telegram credentials
+        if: env.MODE == 'preview'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B tools/github_release.py
+      - name: Install Telegram client for online mode
+        if: env.MODE == 'check-bot' || env.MODE == 'publish'
+        run: python3 -m pip install 'Telethon==1.46.0'
+      - name: Check channel or deliver verified files
+        if: env.MODE == 'check-bot' || env.MODE == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_RELEASE_ENABLED: ${{ vars.TELEGRAM_RELEASE_ENABLED }}
+          CHANNEL: ${{ vars.TELEGRAM_RELEASE_CHANNEL }}
+          CHANNEL_ID: ${{ vars.TELEGRAM_RELEASE_CHANNEL_ID }}
+          TELEGRAM_RELEASE_API_ID: ${{ secrets.TELEGRAM_RELEASE_API_ID }}
+          TELEGRAM_RELEASE_API_HASH: ${{ secrets.TELEGRAM_RELEASE_API_HASH }}
+          TELEGRAM_RELEASE_BOT_TOKEN: ${{ secrets.TELEGRAM_RELEASE_BOT_TOKEN }}
+        run: python3 -B tools/github_release.py
+      - name: Record the manually verified result without posting
+        if: env.MODE == 'confirmed-sent' || env.MODE == 'confirmed-unsent'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TELEGRAM_RELEASE_ENABLED: ${{ vars.TELEGRAM_RELEASE_ENABLED }}
+          CHANNEL: ${{ vars.TELEGRAM_RELEASE_CHANNEL }}
+          CHANNEL_ID: ${{ vars.TELEGRAM_RELEASE_CHANNEL_ID }}
+          RECEIPT: ${{ inputs.receipt }}
+        run: python3 -B tools/github_release.py
