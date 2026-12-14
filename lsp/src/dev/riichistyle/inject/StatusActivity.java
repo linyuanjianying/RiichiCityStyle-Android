@@ -18,6 +18,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.InputStream;
+import dev.riichistyle.manager.TablePolicy;
 
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
@@ -36,6 +37,9 @@ public final class StatusActivity extends Activity {
     private TextView gameStatusView;
     private TextView bridgeStatusView;
     private TextView payloadStatusView;
+    private TextView modelStatusView;
+    private boolean checkingModels;
+    private static native String nativeSelfCheck();
 
     private int dp(int n) {
         return Math.round(n * getResources().getDisplayMetrics().density);
@@ -121,20 +125,25 @@ public final class StatusActivity extends Activity {
         text(body, "一番街本机注入模块", 26, INK, 6, true);
 
         LinearLayout statusCard = card(body, INK);
-        text(statusCard, "目标应用   ·   " + ModuleEntry.TARGET_PACKAGE, 13, 0xffb7dfcf, 0, true);
+        text(statusCard, "目标应用   ·   " + ModuleInfo.TARGET_PACKAGE, 13, 0xffb7dfcf, 0, true);
         gameStatusView = text(statusCard, "正在检查一番街安装状态…", 20, Color.WHITE, 6, true);
         bridgeStatusView = text(statusCard, "", 13, 0xffe2f7ed, 8, false);
         payloadStatusView = text(statusCard, "", 13, 0xffb7dfcf, 4, false);
 
+        modelStatusView = text(statusCard, "", 13, 0xffe2f7ed, 6, false);
+        text(statusCard, "游戏内原生装扮暂停。首页模型自检使用固定手牌。", 12, 0xffb7dfcf, 8, false);
         LinearLayout actionCard = card(body, Color.WHITE);
+        text(actionCard, "手牌验证", 18, INK, 0, true);
+        text(actionCard, "可直接试算自己的手牌。练习局的开关与画面校准在游戏内「助手」中。", 14, MUTED, 6, false);
+        button(actionCard, "用我的手牌试算 · 只读", false, this::showTrial);
         text(actionCard, "快速操作", 18, INK, 0, true);
         button(actionCard, "启动麻雀一番街", true, new Runnable() {
             @Override
             public void run() {
-                launchPackage(ModuleEntry.TARGET_PACKAGE);
+                launchPackage(ModuleInfo.TARGET_PACKAGE);
             }
         });
-        button(actionCard, "打开一番街装扮管理", false, new Runnable() {
+        button(actionCard, "打开装扮管理（可选）", false, new Runnable() {
             @Override
             public void run() {
                 launchPackage("dev.riichistyle.manager");
@@ -152,29 +161,95 @@ public final class StatusActivity extends Activity {
         text(guideCard,
                 "1. 在 LSPosed 管理器中启用「一番街本机注入」，勾选作用域「麻雀一番街」（com.riichicity.happywoods）；或使用 LSPatch 将本模块嵌入一番街 APK。\n" +
                 "2. 强行停止并重新启动「麻雀一番街」。\n" +
-                "3. 进入游戏原有的角色、造型、背包与装扮方案页面即可直接选用全部角色、皮肤、牌背、桌布、立直棒、头像框与称号。\n" +
-                "4. 本模块仅在内存解码层覆盖本机外观视图，不修改客户端安装包文件，不改动服务器抽卡/货币/契约进度。",
+                "3. 在允许的练习局点「助手」，选择人数，勾选需要的功能。轮到自己时使用「切牌快速校准」。\n" +
+                "4. 先在「仅识别」中核对牌面和坐标，再单步核对已就绪项。不要在登录页校准。",
                 14, MUTED, 8, false);
 
-        text(body, "RiichiCityStyle Inject   ·   " + ModuleEntry.MODULE_VERSION, 12, MUTED, 20, false)
+        text(body, "RiichiCityStyle Inject   ·   " + ModuleInfo.MODULE_VERSION, 12, MUTED, 20, false)
                 .setGravity(Gravity.CENTER);
         setContentView(scroll);
         refreshStatus();
+    }
+
+    private void showTrial() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), 0, dp(20), dp(12));
+        text(box, "前 13 张按万筒索字排序，摸牌放最后。用空格分开，赤五用 0，东南西北白发中用 1z 到 7z。只分析输入的手牌。", 14, MUTED, 4, false);
+        android.widget.EditText hand = new android.widget.EditText(this);
+        hand.setHint("1m 9m 1p 2p 3p 0p 6p 7p 1s 2s 3s 4z 5z 7z");
+        hand.setMaxLines(4);
+        hand.setTextColor(INK);
+        hand.setHintTextColor(MUTED);
+        hand.setSaveEnabled(false);
+        add(box, hand, 10);
+        TextView result = text(box, "", 15, GREEN, 8, true);
+        result.setTextIsSelectable(true);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Color.WHITE);
+        scroll.addView(box);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("我的手牌 · 本机试算").setView(scroll).setNegativeButton("关闭", null).create();
+        Button[] buttons = new Button[2];
+        final String path = getApplicationInfo().sourceDir;
+        for (int i = 0; i < 2; i++) {
+            final int count = 3 + i;
+            buttons[i] = button(box, count == 3 ? "三麻试算" : "四麻试算", i == 0, () -> {
+                String input = hand.getText().toString();
+                for (Button b : buttons) b.setEnabled(false);
+                hand.setEnabled(false);
+                result.setText("正在试算…");
+                new Thread(() -> {
+                    String report = dev.riichistyle.manager.HandTrial.evaluate(new TablePolicy(path), count, input);
+                    runOnUiThread(() -> {
+                        if (!dialog.isShowing() || isFinishing() || isDestroyed()) return;
+                        for (Button b : buttons) b.setEnabled(true);
+                        hand.setEnabled(true);
+                        result.setText(report);
+                    });
+                }, "hand-trial").start();
+            });
+        }
+        dialog.show();
     }
 
     private void refreshStatus() {
         gameStatusView.setText(readGameVersion());
         payloadStatusView.setText(checkPayloadAsset());
         bridgeStatusView.setText(checkNativeBridge());
+        if (checkingModels) return;
+        checkingModels = true;
+        modelStatusView.setText("正在检查三麻和四麻模型…");
+        final String apk = getApplicationInfo().sourceDir;
+        new Thread(() -> {
+            TablePolicy policy = new TablePolicy(apk);
+            String report = checkModel(policy, 3) + "\n" + checkModel(policy, 4);
+            runOnUiThread(() -> {
+                checkingModels = false;
+                if (!isFinishing() && !isDestroyed()) modelStatusView.setText(report);
+            });
+        }, "model-self-test").start();
+    }
+
+    private static String checkModel(TablePolicy policy, int count) {
+        String label = count == 3 ? "三麻" : "四麻";
+        try {
+            String[] hand = "1m 9m 1p 2p 3p 0p 6p 7p 1s 2s 3s 4z 5z 7z".split(" ");
+            int index = policy.choose(count, hand);
+            if (index != (count == 3 ? 13 : 11)) return label + "模型自检失败 · 样例结果异常";
+            return label + "模型自检通过 · 示例切" + TablePolicy.tileName(hand[index]);
+        } catch (Exception | LinkageError | OutOfMemoryError failure) {
+            return label + "模型自检失败 · " + failure.getClass().getSimpleName();
+        }
     }
 
     private String readGameVersion() {
         try {
-            PackageInfo p = getPackageManager().getPackageInfo(ModuleEntry.TARGET_PACKAGE, 0);
+            PackageInfo p = getPackageManager().getPackageInfo(ModuleInfo.TARGET_PACKAGE, 0);
             long code = Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode;
             return "已安装麻雀一番街  v" + p.versionName + " (" + code + ")";
         } catch (PackageManager.NameNotFoundException e) {
-            return "未检测到麻雀一番街 (" + ModuleEntry.TARGET_PACKAGE + ")";
+            return "未检测到麻雀一番街 (" + ModuleInfo.TARGET_PACKAGE + ")";
         }
     }
 
@@ -199,8 +274,9 @@ public final class StatusActivity extends Activity {
     private String checkNativeBridge() {
         try {
             System.loadLibrary("riichiinject");
-            String check = ModuleEntry.nativeSelfCheck();
-            return "原生注入桥 (arm64-v8a) 自检通过：" + check;
+            String check = nativeSelfCheck();
+            return check != null && check.startsWith("ok|")
+                    ? "原生库本机自检通过" : "原生库本机自检失败 · 样例异常";
         } catch (Throwable t) {
             return "原生注入桥自检异常：" + t.getClass().getSimpleName() + " - " + t.getMessage();
         }

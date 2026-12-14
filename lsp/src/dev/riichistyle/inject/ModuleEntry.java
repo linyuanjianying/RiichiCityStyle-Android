@@ -33,9 +33,9 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
  */
 public final class ModuleEntry implements IXposedHookZygoteInit, IXposedHookLoadPackage {
 
-    public static final String TARGET_PACKAGE = "com.riichicity.happywoods";
+    public static final String TARGET_PACKAGE = ModuleInfo.TARGET_PACKAGE;
     public static final String TAG = "RiichiInject";
-    public static final String MODULE_VERSION = "0.1.3-lsp.1";
+    public static final String MODULE_VERSION = ModuleInfo.MODULE_VERSION;
     private static final String PAYLOAD_ASSET = "assets/local_cosmetics.lua";
     private static final String NATIVE_LIB = "riichiinject";
 
@@ -84,7 +84,12 @@ public final class ModuleEntry implements IXposedHookZygoteInit, IXposedHookLoad
                                 && !TARGET_PACKAGE.equals(Application.getProcessName())) {
                             return;
                         }
-                        startWorker(app);
+                        try {
+                            app.registerActivityLifecycleCallbacks(new TableWindow(resolveModulePath()));
+                        } catch (RuntimeException | LinkageError error) {
+                            logError("table controls unavailable", error);
+                        }
+                        log("startup diagnostic: native worker disabled");
                     }
                 }
             );

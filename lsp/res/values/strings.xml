@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">一番街本机注入</string>
-    <string name="xposed_description">麻雀一番街本机装扮注入模块 (0.1.3-lsp.1)：角色、造型、头像、牌背、桌布等仅本机可见，不改动服务器账号数据。</string>
+    <string name="xposed_description">麻雀一番街本机注入模块 (0.1.3-lsp.6)。在练习局打开助手，按需勾选并校准。保留启动诊断，游戏内原生装扮暂停。</string>
     <string-array name="xposed_scope">
         <item>com.riichicity.happywoods</item>
     </string-array>

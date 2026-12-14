@@ -432,6 +432,12 @@ Java_dev_riichistyle_inject_ModuleEntry_nativeSelfCheck(JNIEnv* env, jclass) {
     return env->NewStringUTF(buf);
 }
 
+// The launcher process has no Xposed classes. Share only the local test routine.
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_riichistyle_inject_StatusActivity_nativeSelfCheck(JNIEnv* env, jclass type) {
+    return Java_dev_riichistyle_inject_ModuleEntry_nativeSelfCheck(env, type);
+}
+
 // LSPosed native_init entry point (used when assets/native_init is declared).
 extern "C" __attribute__((visibility("default"), used)) void* native_init(const void*) noexcept {
     return nullptr;
