@@ -20,4 +20,6 @@ final class TableWindow$Session {
         state.closes++;
         if (state.failClose) throw new NullPointerException("simulated missing content on cleanup");
     }
+    boolean keepAcrossLifecycle() { return false; }
+    void onResumedAfterPicker() {}
 }

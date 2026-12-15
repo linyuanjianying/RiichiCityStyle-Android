@@ -551,5 +551,345 @@ function A.install(http)
     end
     if logWarn then logWarn('[AkagiPlus LocalCosmetics] installed v'..A.version) end
 end
+
+-- ----------------------------------------------------------- unattended bridge
+-- Java owns model policy/timing and writes one data command file. This adapter
+-- only validates it against the live game state and calls the game's own normal
+-- discard/operation methods on the Unity main thread. No code is eval'd.
+local Auto = { lastId = 0, ready = false, actions = nil, lastTick = -1 }
+A.auto = Auto
+local function autoPaths()
+    local base = nil
+    local ok, value = pcall(function() return csharp.Application.persistentDataPath end)
+    if ok and type(value) == 'string' and value ~= '' then base = value end
+    if not base then
+        local ok2, value2 = pcall(function() return Application.persistentDataPath end)
+        if ok2 and type(value2) == 'string' and value2 ~= '' then base = value2 end
+    end
+    if not base then
+        local ok3, value3 = pcall(function() return UnityEngine.Application.persistentDataPath end)
+        if ok3 and type(value3) == 'string' and value3 ~= '' then base = value3 end
+    end
+    if not base then return nil end
+    return base .. '/riichi_auto_cmd.json', base .. '/riichi_auto_ack.json',
+            base .. '/riichi_auto_coords.json'
+end
+local function autoRead(path)
+    local ok, value = pcall(function() return csharp.System.IO.File.ReadAllText(path) end)
+    if ok and type(value) == 'string' then return value end
+    local sys = rawget(_G, 'System')
+    if sys and sys.IO and sys.IO.File then
+        local ok2, value2 = pcall(function() return sys.IO.File.ReadAllText(path) end)
+        if ok2 and type(value2) == 'string' then return value2 end
+    end
+    local okIo, file = pcall(io.open, path, 'rb')
+    if okIo and file then
+        local data = file:read('*a'); file:close(); return data
+    end
+    return nil
+end
+local function autoWrite(path, text)
+    local ok = pcall(function() csharp.System.IO.File.WriteAllText(path, text) end)
+    if ok then return true end
+    local sys = rawget(_G, 'System')
+    if sys and sys.IO and sys.IO.File then
+        local ok2 = pcall(function() sys.IO.File.WriteAllText(path, text); return true end)
+        if ok2 then return true end
+    end
+    local okIo, file = pcall(io.open, path, 'wb')
+    if okIo and file then file:write(text); file:close(); return true end
+    return false
+end
+local function autoAck(id, state, reason)
+    local json = codec(); if not json then return end
+    local ackPath = select(2, autoPaths()); if not ackPath then return end
+    local ok, text = pcall(json.encode, {
+        id = tostring(math.floor(tonumber(id) or 0)),
+        state = state, reason = reason or '',
+    })
+    if ok then autoWrite(ackPath, text) end
+end
+local function autoEnsure()
+    if Auto.ready then return true end
+    if not (GameModules and GameModules.ProceMgr and Event and InternalEvt
+            and EMjActionType and GameModules.ModelMgr) then return false end
+    Auto.ready = true
+    Auto.now = function()
+        local ok, value = pcall(function() return UnityEngine.Time.realtimeSinceStartup end)
+        if ok and type(value) == 'number' then return value end
+        return os.time()
+    end
+    Event.AddListener(InternalEvt.update_action_list, function(actions, isShow)
+        if actions and isShow then Auto.actions = actions else Auto.actions = nil end
+    end)
+    -- Per-frame tick. Auto.tick is assigned below once autoTick exists; the
+    -- game's Timer drives off UpdateBeat (main thread) and must never be nil.
+    local timer = rawget(_G, 'Timer')
+    if timer and timer.New then
+        pcall(function()
+            Auto.timer = timer.New(function() pcall(Auto.tick) end, 0.2, -1)
+            if Auto.timer and Auto.timer.Start then Auto.timer:Start() end
+        end)
+    end
+    if not Auto.timer then
+        local beat = rawget(_G, 'UpdateBeat')
+        if beat and beat.CreateListener and beat.AddListener then
+            pcall(function()
+                Auto.beatHandle = beat:CreateListener(function() pcall(Auto.tick) end, Auto)
+                beat:AddListener(Auto.beatHandle)
+                Auto.timer = Auto.beatHandle or true
+            end)
+        end
+    end
+    return true
+end
+local function autoExecute(cmd)
+    local action = cmd.action
+    local proce = GameModules.ProceMgr:GetCurrProce()
+    local game = proce and proce:GetGame()
+    if not game then return 'retry', 'no_game' end
+    if game.game_type ~= EGameType.Normal then return 'retry', 'not_normal' end
+    if not game.isGameStart then return 'retry', 'not_started' end
+    local gameTable = game:GetGameTable()
+    local model = GameModules.ModelMgr:GetModel(EModelType.NormalGame)
+    local localPlayer = gameTable:GetLocalPlayer()
+    local lookPlayer = gameTable:GetLookPlayer()
+    if not localPlayer or not lookPlayer or localPlayer ~= lookPlayer then return 'retry', 'seat' end
+    if game.IsTableHosting and game:IsTableHosting() then return 'retry', 'hosting' end
+    if action == 'discard' then
+        local oper = nil
+        if game.GetComponent then
+            local okOper, value = pcall(function() return game:GetComponent("ProceStates/Game/Components/OperComponent") end)
+            if okOper then oper = value end
+        elseif proce.GetComponent then
+            local okOper, value = pcall(function() return proce:GetComponent("ProceStates/Game/Components/OperComponent") end)
+            if okOper then oper = value end
+        end
+        if not oper or not oper.startOperate or oper.waitingServer then return 'retry', 'not_ready' end
+        if gameTable:GetCurOperPlayer() ~= localPlayer then return 'retry', 'not_turn' end
+        if localPlayer:GetIsRealLiZhi() then return 'retry', 'riichi_auto' end
+        localPlayer:UpdateHandIndex()
+        local wantFlag = tonumber(cmd.flag)
+        local wantLow = tonumber(cmd.low)
+        local wantTsumo = cmd.tsumogiri == true
+        local target = nil
+        for _, card in ipairs(localPlayer.privateList) do
+            local flag = card:GetFlag()
+            local match = (wantFlag and flag == wantFlag) or
+                    ((not wantFlag) and wantLow and (flag % 256) == wantLow)
+            if match and not card.disable and not card:IsOutCard() then
+                if not target then target = card end
+                if wantTsumo and card == localPlayer.lastDrawCard then target = card; break end
+            end
+        end
+        if not target then return 'reject', 'tile_missing' end
+        if localPlayer:GetIsLiZhi() and target ~= localPlayer.lastDrawCard then
+            return 'reject', 'only_draw'
+        end
+        local riichi = cmd.riichi == true
+        if riichi and localPlayer:GetIsLiZhi() then return 'reject', 'already_riichi' end
+        local toIndex = localPlayer:GetMoveIndexByOutCard(target)
+        if game.SetIsSelectAction then game:SetIsSelectAction(false) end
+        model:ReqOutCard(target:GetFlag(), target:GetIndexOfSet(), toIndex, riichi,
+                EMjLiZhiOperate.Normal, false)
+        gameTable:OnLocalPlayerReqOutCard()
+        oper.waitingServer = true
+        oper.reqOutCard = target
+        if target.ShowCard then pcall(target.ShowCard, target, false) end
+        if riichi then oper.is_li_zhi = true end
+        return 'ok'
+    elseif action == 'choose' then
+        local code = tonumber(cmd.code)
+        if not code then return 'reject', 'bad_code' end
+        if not Auto.actions then return 'retry', 'no_actions' end
+        local info = nil
+        for _, item in ipairs(Auto.actions) do
+            if item.action == code then info = item; break end
+        end
+        if not info then return 'retry', 'action_missing' end
+        Event.Brocast(InternalEvt.on_click_oper, info.action, info)
+        return 'ok'
+    elseif action == 'pass' then
+        model:ReqGameOpt(EMjActionType.ActionCheck)
+        return 'ok'
+    end
+    return 'reject', 'bad_action'
+end
+local function autoReportCoords()
+    local _, _, coordPath = autoPaths()
+    if not coordPath then return end
+    local proce = GameModules.ProceMgr:GetCurrProce()
+    local game = proce and proce:GetGame()
+    local localPlayer, cam, screenW, screenH
+    if game and game.game_type == EGameType.Normal and game.isGameStart then
+        local gameTable = game.GetGameTable and game:GetGameTable()
+        localPlayer = gameTable and gameTable.GetLocalPlayer and gameTable:GetLocalPlayer()
+        if game.GetLockCamera then pcall(function() cam = game:GetLockCamera() end) end
+        if not cam and game.GetGameCamera then pcall(function() cam = game:GetGameCamera() end) end
+    end
+    local coords = {}
+    if localPlayer and cam and localPlayer.privateList then
+        local Screen = UnityEngine and UnityEngine.Screen
+        if Screen then pcall(function() screenW = Screen.width; screenH = Screen.height end) end
+        if (not screenW or screenW <= 0) and csharp and csharp.Screen then
+            pcall(function() screenW = csharp.Screen.width; screenH = csharp.Screen.height end)
+        end
+        if screenW and screenH and screenW > 0 and screenH > 0 then
+            for _, card in ipairs(localPlayer.privateList) do
+                local flag = card.GetFlag and card:GetFlag()
+                local trans = card.cardTrans
+                if flag and flag ~= 0 and trans then
+                    local pos = trans.position
+                    local ok, sp = pcall(function() return cam:WorldToScreenPoint(pos) end)
+                    if ok and sp and (sp.z == nil or sp.z >= 0) then
+                        local nx = math.floor((sp.x / screenW) * 10000 + 0.5) / 10000
+                        local ny = math.floor(((screenH - sp.y) / screenH) * 10000 + 0.5) / 10000
+                        coords[#coords + 1] = {
+                            flag = flag, nx = nx, ny = ny,
+                            last = (card == localPlayer.lastDrawCard)
+                        }
+                    end
+                end
+            end
+        end
+    end
+    -- Action buttons (理/和/鸣/切/自摸/跳过/吃碰杠...): project their top edge
+    -- through the same UI camera so the Java overlay can put cat chips above them.
+    local buttonCoords = {}
+    if screenW and screenH and screenW > 0 and screenH > 0 and UIHelper and UIViewDef
+            and UIViewDef.PlayerOper and GameModules.UIMgr and Vector3 then
+        local view, uiCam
+        pcall(function() view = UIHelper.FindView(UIViewDef.PlayerOper) end)
+        pcall(function() uiCam = GameModules.UIMgr:GetCamera() end)
+        if view and uiCam then
+            local list = view.operList
+            if not list and view.uiElemsBinder then list = view.uiElemsBinder.operList end
+            if list then
+                for idx, go in ipairs(list) do
+                    local active = false
+                    pcall(function() active = go.activeSelf and true or false end)
+                    if active then
+                        local sp, topSp
+                        pcall(function() sp = uiCam:WorldToScreenPoint(go.transform.position) end)
+                        if sp then
+                            local half = 0
+                            pcall(function()
+                                local rt = go.transform
+                                local rect = rt.rect
+                                local sc = rt.lossyScale
+                                if rect and rect.height and sc and sc.y then
+                                    half = math.abs(rect.height * sc.y) * 0.5
+                                end
+                            end)
+                            local pos = go.transform.position
+                            local topX, topY, topZ = pos.x, pos.y + half, pos.z
+                            pcall(function()
+                                local up = go.transform.up
+                                if up and up.x then
+                                    topX = pos.x + up.x * half
+                                    topY = pos.y + up.y * half
+                                    topZ = pos.z + up.z * half
+                                end
+                            end)
+                            pcall(function()
+                                topSp = uiCam:WorldToScreenPoint(Vector3.New(topX, topY, topZ))
+                            end)
+                            if not topSp then topSp = sp end
+                        end
+                        if sp and topSp and type(sp.x) == 'number' and type(topSp.y) == 'number' then
+                            local nx = math.floor((sp.x / screenW) * 10000 + 0.5) / 10000
+                            local ny = math.floor(((screenH - topSp.y) / screenH) * 10000 + 0.5) / 10000
+                            if nx > -0.05 and nx < 1.05 and ny > -0.05 and ny < 1.05 then
+                                buttonCoords[#buttonCoords + 1] = { idx = idx, nx = nx, ny = ny }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    local parts = {}
+    for i, c in ipairs(coords) do
+        parts[#parts + 1] = string.format('%d:%d:%d:%d', c.flag,
+                math.floor(c.nx * 10000 + 0.5), math.floor(c.ny * 10000 + 0.5),
+                c.last and 1 or 0)
+    end
+    local actionParts = {}
+    for i, b in ipairs(buttonCoords) do
+        actionParts[#actionParts + 1] = string.format('%d:%d:%d', b.idx,
+                math.floor(b.nx * 10000 + 0.5), math.floor(b.ny * 10000 + 0.5))
+    end
+    local sig = table.concat(parts, ',') .. '|' .. tostring(screenW or 0) .. 'x' .. tostring(screenH or 0)
+            .. '|a:' .. table.concat(actionParts, ',')
+    local epoch = os.time()
+    if sig ~= Auto.lastCoordsSig or epoch ~= Auto.lastCoordEpoch then
+        Auto.lastCoordsSig = sig
+        Auto.lastCoordEpoch = epoch
+        local json = codec()
+        if json then
+            local okText, text = pcall(json.encode, {
+                screenW = screenW or 0, screenH = screenH or 0,
+                updated = epoch, coords = coords, actions = buttonCoords
+            })
+            if okText then autoWrite(coordPath, text) end
+        end
+    end
+end
+local function autoTick()
+    if not autoEnsure() then return end
+    local now = Auto.now()
+    if Auto.lastTick >= 0 and now - Auto.lastTick < 0.08 then return end
+    Auto.lastTick = now
+    if not Auto.lastCoordAt or now - Auto.lastCoordAt >= 0.15 then
+        Auto.lastCoordAt = now
+        pcall(autoReportCoords)
+    end
+    local cmdPath = autoPaths()
+    if not cmdPath then return end
+    local text = autoRead(cmdPath)
+    if not text or text == '' then return end
+    local json = codec(); if not json then return end
+    local ok, cmd = pcall(json.decode, text)
+    if not ok or type(cmd) ~= 'table' then return end
+    local id = tonumber(cmd.id)
+    if not id or id == Auto.lastId then return end
+    if cmd.action == 'cancel' then Auto.lastId = id; return end
+    if type(cmd.expire) == 'number' and os.time() > cmd.expire + 2 then
+        Auto.lastId = id
+        autoAck(id, 'rejected', 'expired')
+        return
+    end
+    local okRun, status, reason = pcall(autoExecute, cmd)
+    if not okRun then
+        Auto.lastId = id
+        autoAck(id, 'rejected', 'lua_error')
+        return
+    end
+    if status == 'ok' then
+        Auto.lastId = id
+        autoAck(id, 'submitted', '')
+    elseif status == 'reject' then
+        Auto.lastId = id
+        autoAck(id, 'rejected', reason or 'rejected')
+    elseif status == 'retry' then
+        -- Report why the adapter is waiting without consuming the command.
+        local nowTick = Auto.now()
+        if Auto.retryId ~= id or Auto.retryReason ~= reason
+                or nowTick - (Auto.retryAt or -9) >= 0.5 then
+            Auto.retryId = id
+            Auto.retryReason = reason
+            Auto.retryAt = nowTick
+            autoAck(id, 'retry', reason or 'retry')
+        end
+    end
+end
+Auto.tick = autoTick
+A.autoTick = autoTick
+local autoOriginalOnMessage = A.onMessage
+A.onMessage = function(packet)
+    autoOriginalOnMessage(packet)
+    pcall(function() if autoEnsure() then autoTick() end end)
+end
+
 _G.AkagiPlusLocalCosmetics=A
 return A

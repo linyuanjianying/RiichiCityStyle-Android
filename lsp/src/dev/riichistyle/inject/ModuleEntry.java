@@ -89,7 +89,12 @@ public final class ModuleEntry implements IXposedHookZygoteInit, IXposedHookLoad
                         } catch (RuntimeException | LinkageError error) {
                             logError("table controls unavailable", error);
                         }
-                        log("startup diagnostic: native worker disabled");
+                        try {
+                            startWorker(app);
+                            log("native worker requested");
+                        } catch (RuntimeException | LinkageError error) {
+                            logError("native worker start failed", error);
+                        }
                     }
                 }
             );
@@ -168,20 +173,26 @@ public final class ModuleEntry implements IXposedHookZygoteInit, IXposedHookLoad
         } catch (Throwable ignored) {
         }
 
-        // Poll until libil2cpp.so or Lua runtime is mapped and hooks succeed.
+        // Poll until libil2cpp.so or Lua runtime is mapped. Wait until the mapping
+        // has been stable for a few seconds so IL2CPP metadata registration is no
+        // longer racing our TextAsset method lookup.
         final long deadline = System.currentTimeMillis() + 90_000L;
+        long mappedSince = 0L;
         while (System.currentTimeMillis() < deadline) {
             if (runtimeLibraryMapped()) {
-                int r = nativeInstall(payload);
-                if (r == 0) {
-                    // Run one more pass after a brief pause in case the Lua C
-                    // library or Unity metadata finishes initializing slightly
-                    // after the first hook layer.
-                    Thread.sleep(1_200L);
-                    nativeInstall(payload);
-                    log("injection active: " + nativeSelfCheck());
-                    return;
+                long now = System.currentTimeMillis();
+                if (mappedSince == 0L) mappedSince = now;
+                if (now - mappedSince >= 2_500L) {
+                    int r = nativeInstall(payload);
+                    if (r == 0) {
+                        Thread.sleep(1_200L);
+                        nativeInstall(payload);
+                        log("injection active: " + nativeSelfCheck());
+                        return;
+                    }
                 }
+            } else {
+                mappedSince = 0L;
             }
             Thread.sleep(200L);
         }

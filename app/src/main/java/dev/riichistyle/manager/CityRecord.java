@@ -42,6 +42,9 @@ public final class CityRecord {
     }
     private boolean awaitingDraw(){return playing && drawn==self && drawnCode==0;}
     static Snapshot snapshot(InputStream in, int self, boolean responses) throws Exception {
+        return snapshot(in,self,responses,null);
+    }
+    static Snapshot snapshot(InputStream in, int self, boolean responses, Replay.RackState tail) throws Exception {
         check(self >= 0 && self < 4, "座位越界");
         CityRecord city = new CityRecord(self);
         BufferedInputStream input = new BufferedInputStream(in);
@@ -64,6 +67,7 @@ public final class CityRecord {
                     JSONTokener tok = new JSONTokener(s);
                     JSONObject packet = new JSONObject(tok);
                     check(tok.nextClean() == 0, "行尾有多余数据");
+                    if(tail!=null)check(!packet.has("type"),"牌谱格式混用");
                     city.command(packet.has("cmd") ? packet : packet.getJSONObject("body"));
                 }
                 if (b == -1) break;
@@ -76,7 +80,8 @@ public final class CityRecord {
         }
         check(city.mjai.size() > 0, "没有一番街开局记录");
         boolean waiting=city.awaitingDraw();
-        List<Replay> frames=Replay.read(new ByteArrayInputStream(city.mjai.toByteArray()), self, responses, waiting);
+        if(tail!=null)tail.combined=city.combinedOpening && city.drawn==self;
+        List<Replay> frames=Replay.read(new ByteArrayInputStream(city.mjai.toByteArray()), self, responses, waiting,tail);
         return new Snapshot(frames,waiting ? city.seats.size() : 0);
     }
 
@@ -346,4 +351,96 @@ public final class CityRecord {
                 break;
         }
     }
+    /**
+     * Incremental live adapter over the same wire command bodies used by the
+     * offline reader.  Feed one decoded {"cmd":...,"data":...} object per packet.
+     * Never guesses missing fields: a bad packet fails this call and the caller
+     * resets its own session.
+     */
+    public static final class Live {
+        private final CityRecord city;
+        private final int self;
+        private boolean myAction;
+        private String lastCmd = "";
+        public Live(int self) {
+            check(self >= 0 && self < 4, "座位越界");
+            this.self = self;
+            city = new CityRecord(self);
+        }
+        public int self() { return self; }
+        public boolean myAction() { return myAction; }
+        public String lastCmd() { return lastCmd; }
+        public synchronized void feed(JSONObject packet) throws Exception {
+            String cmd = packet.optString("cmd", "");
+            city.command(packet);
+            lastCmd = cmd;
+            if (cmd.equals("cmd_send_current_action")) myAction = true;
+            else if (cmd.equals("cmd_game_action_brc") || cmd.equals("cmd_in_card_brc")
+                    || cmd.equals("cmd_game_start") || cmd.equals("cmd_game_end")
+                    || cmd.equals("cmd_room_end")) myAction = false;
+        }
+        public static final class View {
+            public List<Replay> frames;
+            public Replay latest;
+            public boolean myAction, playing;
+            public int self, players;
+            public String lastCmd = "", rackText = "";
+            public String hand = "", draw = "";
+            public boolean afterCall, riichi;
+            public int groups;
+        }
+        public synchronized View view() throws Exception {
+            View out = new View();
+            out.myAction = myAction;
+            out.playing = city.playing;
+            out.self = self;
+            out.lastCmd = lastCmd;
+            if (city.mjai.size() == 0) return out;
+            Replay.RackState rack = new Replay.RackState();
+            out.frames = Replay.read(new ByteArrayInputStream(city.mjai.toByteArray()),
+                    self, false, city.awaitingDraw(), rack);
+            out.latest = out.frames.isEmpty() ? null : out.frames.get(out.frames.size() - 1);
+            out.players = rack.players;
+            out.hand = rack.hand == null ? "" : rack.hand;
+            out.draw = rack.draw == null ? "" : rack.draw;
+            out.afterCall = rack.afterCall;
+            out.riichi = rack.riichi;
+            out.groups = rack.groups == null ? 0 : rack.groups.length;
+            out.rackText = formatRack(rack);
+            return out;
+        }
+        private static String names(String compact){
+            StringBuilder text=new StringBuilder();
+            for(String face:RecordView.expand(compact)){
+                if(text.length()>0)text.append(' ');
+                text.append(TablePolicy.tileName(face));
+            }
+            return text.toString();
+        }
+        private static String formatRack(Replay.RackState s){
+            if(s.finished)return "本局已结束，等待下一局记录";
+            String winds="东南西北";
+            StringBuilder text=new StringBuilder().append(s.players).append(" 麻 · ").append(winds.charAt(s.wind))
+                .append(s.kyoku).append("局 · ").append(s.honba).append("本场 · 自风").append(winds.charAt(s.seatWind));
+            if(s.missingDraw)return text+"\n本人摸牌值尚未写入，等待补全";
+            int n=RecordView.expand(s.hand).length+(s.draw.isEmpty()?0:1);
+            text.append("\n\n手牌 ").append(n).append(" 张").append(s.riichi?" · 已立直":"").append("\n").append(names(s.hand));
+            if(!s.draw.isEmpty())text.append("\n摸牌  ").append(names(s.draw));
+            else if(s.combined)text.append("\n庄家起手合发，摸牌位置未知");
+            else if(s.afterCall)text.append("\n吃碰后无摸牌");
+            text.append("\n\n宝牌指示  ").append(names(s.markers)).append("\n已打出 ").append(s.discards).append(" 张");
+            if(s.players==3)text.append(" · 拔北 ").append(s.north);
+            for(Replay.Group group:s.groups){
+                text.append("\n").append(group.sequence?"吃":group.kan?(group.open?"明杠":"暗杠"):"碰").append("  ");
+                int reds=group.reds;
+                for(int j=0;j<(group.kan?4:3);j++){
+                    int t=group.tile+(group.sequence?j:0),rank=t%9+1;
+                    if(rank==5 && t<27 && reds>0){rank=0;reds--;}
+                    text.append(TablePolicy.tileName(""+rank+"mpsz".charAt(t/9))).append(' ');
+                }
+            }
+            return text.toString();
+        }
+    }
+
 }

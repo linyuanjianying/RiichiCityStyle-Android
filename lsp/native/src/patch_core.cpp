@@ -14,6 +14,11 @@ const char* const kRecvMarker = "local function OnRecvMsg(wpacket)";
 const char* const kDecodeLine = "data = Json.decode(bodyStr)";
 const char* const kAlreadyHttp = "__ap.install(this)";
 const char* const kAlreadyMessage = "AkagiPlusLocalCosmetics.onMessage";
+const char* const kUpdateCall = "self:UpdateComponents()";
+const char* const kAutoTickMarker = "AkagiPlusLocalCosmetics.autoTick";
+const char* const kAutoTickInject =
+    "if AkagiPlusLocalCosmetics and AkagiPlusLocalCosmetics.autoTick then "
+    "pcall(AkagiPlusLocalCosmetics.autoTick) end; ";
 
 bool BufferContains(const char* haystack, std::size_t size, const char* needle) noexcept {
     if (!haystack || !needle) return false;
@@ -141,8 +146,20 @@ std::string PatchScript(const std::string& source, const std::string& payload) {
             return InjectMessageHook(source);
         case PatchKind::kNone:
         default:
-            return source;
+            break;
     }
+    // Per-frame game state Update: gives the Lua adapter a tick even when the
+    // game registry's Timer is unavailable. Only a plain text method is touched.
+    if (source.find(kAutoTickMarker) == std::string::npos &&
+        source.find("function M:Update()") != std::string::npos) {
+        std::size_t pos = source.find(kUpdateCall);
+        if (pos != std::string::npos) {
+            std::string out = source;
+            out.insert(pos, kAutoTickInject);
+            return out;
+        }
+    }
+    return source;
 }
 
 }  // namespace riichi

@@ -10,6 +10,9 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
+#include <pthread.h>
+#include <unistd.h>
 
 #if defined(__ANDROID__)
 #include <android/log.h>
@@ -304,16 +307,31 @@ bool TryInstallTextAssetHooks() {
         LookupIl2CppExport("il2cpp_string_new"));
     g_il2cpp_array_new = reinterpret_cast<il2cpp_array_new_fn>(
         LookupIl2CppExport("il2cpp_array_new"));
+    typedef void* (*ThreadAttachFn)(void*);
+    typedef void (*ThreadDetachFn)(void*);
+    auto thread_attach = reinterpret_cast<ThreadAttachFn>(
+        LookupIl2CppExport("il2cpp_thread_attach"));
+    auto thread_detach = reinterpret_cast<ThreadDetachFn>(
+        LookupIl2CppExport("il2cpp_thread_detach"));
 
     if (!domain_get || !get_assemblies || !get_image || !class_from_name ||
         !class_method || !g_il2cpp_string_new) {
         return false;
     }
     void* domain = domain_get();
+    LOGI("ta: domain=%p", domain);
     if (!domain) return false;
+    if (!thread_attach || !thread_detach) return false;
+    void* attached = thread_attach(domain);
+    LOGI("ta: attached=%p", attached);
+    if (!attached) return false;
     std::size_t count = 0;
     void** assemblies = get_assemblies(domain, &count);
-    if (!assemblies || count == 0 || count > 1024) return false;
+    LOGI("ta: assemblies=%p count=%zu", static_cast<void*>(assemblies), count);
+    if (!assemblies || count == 0 || count > 1024) {
+        if (attached && thread_detach) thread_detach(attached);
+        return false;
+    }
 
     void* textasset_klass = nullptr;
     for (std::size_t i = 0; i < count; ++i) {
@@ -331,11 +349,17 @@ bool TryInstallTextAssetHooks() {
             }
         }
     }
-    if (!textasset_klass) return false;
+    LOGI("ta: textasset=%p byte=%p", textasset_klass, g_byte_class);
+    if (!textasset_klass) {
+        if (attached && thread_detach) thread_detach(attached);
+        return false;
+    }
 
     bool any = false;
     if (!g_orig_get_text) {
+        LOGI("ta: lookup get_text");
         const void* m_text = class_method(textasset_klass, "get_text", 0);
+        LOGI("ta: get_text method=%p", m_text);
         void* fn_text = m_text ? *reinterpret_cast<void* const*>(m_text) : nullptr;
         if (fn_text) {
             riichi::InlineHook hook{};
@@ -353,7 +377,9 @@ bool TryInstallTextAssetHooks() {
         }
     }
     if (!g_orig_get_bytes && g_il2cpp_array_new && g_byte_class) {
+        LOGI("ta: lookup get_bytes");
         const void* m_bytes = class_method(textasset_klass, "get_bytes", 0);
+        LOGI("ta: get_bytes method=%p", m_bytes);
         void* fn_bytes = m_bytes ? *reinterpret_cast<void* const*>(m_bytes) : nullptr;
         if (fn_bytes) {
             riichi::InlineHook hook{};
@@ -368,8 +394,275 @@ bool TryInstallTextAssetHooks() {
             }
         }
     }
+    if (attached && thread_detach) thread_detach(attached);
     return any;
 }
+
+
+// ------------------------------------------- BestHTTP WebSocket observer (read-only)
+JavaVM* g_vm = nullptr;
+jclass g_live_socket = nullptr;
+jmethodID g_live_socket_cb = nullptr;
+std::atomic<bool> g_capture_started{false};
+std::atomic<bool> g_capture_ready{false};
+std::atomic<int> g_capture_message_hooks{0};
+
+bool BindLiveSocketCallback(JNIEnv* env) {
+    if (g_live_socket && g_live_socket_cb) return true;
+    if (!env) return false;
+    jclass local = env->FindClass("dev/riichistyle/inject/LiveSocket");
+    if (!local) { env->ExceptionClear(); return false; }
+    jmethodID cb = env->GetStaticMethodID(local, "onSocketData", "(I[B)V");
+    if (!cb) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(local);
+        return false;
+    }
+    g_live_socket = static_cast<jclass>(env->NewGlobalRef(local));
+    env->DeleteLocalRef(local);
+    g_live_socket_cb = cb;
+    return g_live_socket != nullptr;
+}
+
+void DeliverSocketFrame(int direction, const std::uint8_t* data, std::size_t size) {
+    if (g_vm == nullptr || g_live_socket == nullptr || g_live_socket_cb == nullptr) return;
+    if (data == nullptr || size == 0 || size > 1024 * 1024 + 15) return;
+    JNIEnv* env = nullptr;
+    bool attached = false;
+    if (g_vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK) {
+        if (g_vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+        attached = true;
+    }
+    if (env == nullptr) return;
+    jbyteArray array = env->NewByteArray(static_cast<jsize>(size));
+    if (array != nullptr) {
+        env->SetByteArrayRegion(array, 0, static_cast<jsize>(size),
+                                reinterpret_cast<const jbyte*>(data));
+        env->CallStaticVoidMethod(g_live_socket, g_live_socket_cb, direction, array);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        env->DeleteLocalRef(array);
+    }
+    if (attached) g_vm->DetachCurrentThread();
+}
+
+namespace ws_capture {
+
+typedef void* (*DomainGet)();
+typedef const void** (*Assemblies)(void*, std::size_t*);
+typedef void* (*AssemblyImage)(void*);
+typedef const char* (*ImageName)(void*);
+typedef void* (*ClassFromName)(void*, const char*, const char*);
+typedef const void* (*ClassMethods)(void*, void**);
+typedef const char* (*MethodName)(const void*);
+typedef std::uint32_t (*ParamCount)(const void*);
+typedef const void* (*ParamType)(const void*, std::uint32_t);
+typedef const void* (*ReturnType)(const void*);
+typedef bool (*MethodIsInstance)(const void*);
+typedef char* (*TypeName)(const void*);
+typedef void (*FreeMemory)(void*);
+typedef void* (*ThreadAttach)(void*);
+typedef void (*ThreadDetach)(void*);
+typedef std::uintptr_t (*ArrayLength)(void*);
+typedef std::uint32_t (*ArrayHeaderSize)();
+
+struct Api {
+    DomainGet domainGet = nullptr;
+    Assemblies assemblies = nullptr;
+    AssemblyImage assemblyImage = nullptr;
+    ImageName imageName = nullptr;
+    ClassFromName classFromName = nullptr;
+    ClassMethods classMethods = nullptr;
+    MethodName methodName = nullptr;
+    ParamCount paramCount = nullptr;
+    ParamType paramType = nullptr;
+    ReturnType returnType = nullptr;
+    MethodIsInstance methodIsInstance = nullptr;
+    TypeName typeName = nullptr;
+    FreeMemory freeMemory = nullptr;
+    ThreadAttach threadAttach = nullptr;
+    ThreadDetach threadDetach = nullptr;
+    ArrayLength arrayLength = nullptr;
+    ArrayHeaderSize arrayHeaderSize = nullptr;
+} api;
+
+bool resolve() {
+    if (api.domainGet) return true;
+    Api next;
+#define WS_RESOLVE(field, symbol) \
+    next.field = reinterpret_cast<decltype(next.field)>(LookupIl2CppExport(symbol)); \
+    if (!next.field) return false;
+    WS_RESOLVE(domainGet, "il2cpp_domain_get")
+    WS_RESOLVE(assemblies, "il2cpp_domain_get_assemblies")
+    WS_RESOLVE(assemblyImage, "il2cpp_assembly_get_image")
+    WS_RESOLVE(imageName, "il2cpp_image_get_name")
+    WS_RESOLVE(classFromName, "il2cpp_class_from_name")
+    WS_RESOLVE(classMethods, "il2cpp_class_get_methods")
+    WS_RESOLVE(methodName, "il2cpp_method_get_name")
+    WS_RESOLVE(paramCount, "il2cpp_method_get_param_count")
+    WS_RESOLVE(paramType, "il2cpp_method_get_param")
+    WS_RESOLVE(returnType, "il2cpp_method_get_return_type")
+    WS_RESOLVE(methodIsInstance, "il2cpp_method_is_instance")
+    WS_RESOLVE(typeName, "il2cpp_type_get_name")
+    WS_RESOLVE(freeMemory, "il2cpp_free")
+    WS_RESOLVE(threadAttach, "il2cpp_thread_attach")
+    WS_RESOLVE(threadDetach, "il2cpp_thread_detach")
+    WS_RESOLVE(arrayLength, "il2cpp_array_length")
+    WS_RESOLVE(arrayHeaderSize, "il2cpp_array_object_header_size")
+#undef WS_RESOLVE
+    api = next;
+    return true;
+}
+
+bool typeMatches(const void* type, const char* expected) {
+    char* name = api.typeName(type);
+    bool equal = name != nullptr && std::strcmp(name, expected) == 0;
+    if (name) api.freeMemory(name);
+    return equal;
+}
+
+bool methodAddress(const void* method, void** address) {
+    if (!method || !address) return false;
+    std::memcpy(address, method, sizeof(*address));
+    Dl_info info{};
+    return *address != nullptr && dladdr(*address, &info) != 0 && info.dli_fname != nullptr
+            && std::strstr(info.dli_fname, "libil2cpp.so") != nullptr;
+}
+
+bool hookMethod(const void* method, void* replacement, void** original, const char* label) {
+    void* address = nullptr;
+    if (!methodAddress(method, &address)) {
+        LOGE("ws hook rejected method address for %s", label);
+        return false;
+    }
+    riichi::InlineHook hook{};
+    const char* err = nullptr;
+    if (!riichi::InstallInlineHook(address, replacement, &hook, &err)) {
+        LOGE("ws hook %s failed: %s", label, err ? err : "unknown");
+        return false;
+    }
+    *original = hook.trampoline;
+    LOGI("ws hook installed: %s @ %p", label, address);
+    return true;
+}
+
+bool readArray(void* array, const std::uint8_t** data, std::size_t* size) {
+    if (!array || !data || !size) return false;
+    std::uintptr_t length = api.arrayLength(array);
+    std::uint32_t header = api.arrayHeaderSize();
+    if (length == 0 || length > 16 * 1024 * 1024 || header < 16 || header > 128) return false;
+    *size = static_cast<std::size_t>(length);
+    *data = reinterpret_cast<const std::uint8_t*>(array) + header;
+    return true;
+}
+
+using SendFn = void (*)(void*, void*, const void*);
+using BinaryFn = void (*)(void*, void*, void*, const void*);
+using CloseFn = void (*)(void*, const void*);
+SendFn originalSend = nullptr;
+BinaryFn originalBinary = nullptr;
+CloseFn originalClose = nullptr;
+
+void hookedSend(void* socket, void* data, const void* method) {
+    const std::uint8_t* bytes = nullptr;
+    std::size_t size = 0;
+    if (readArray(data, &bytes, &size)) DeliverSocketFrame(1, bytes, size);
+    originalSend(socket, data, method);
+}
+
+void hookedBinary(void* socket, void* response, void* data, const void* method) {
+    const std::uint8_t* bytes = nullptr;
+    std::size_t size = 0;
+    if (readArray(data, &bytes, &size)) DeliverSocketFrame(0, bytes, size);
+    originalBinary(socket, response, data, method);
+}
+
+void hookedClose(void* socket, const void* method) {
+    const std::uint8_t closeByte = 0;
+    DeliverSocketFrame(2, &closeByte, 1);
+    originalClose(socket, method);
+}
+
+bool tryInstall() {
+    if (!resolve()) return false;
+    void* domain = api.domainGet();
+    if (!domain) return false;
+    void* thread = api.threadAttach(domain);
+    if (!thread) return false;
+    std::size_t count = 0;
+    const void** assemblies = api.assemblies(domain, &count);
+    if (!assemblies || count == 0 || count > 4096) {
+        if (thread) api.threadDetach(thread);
+        return false;
+    }
+    void* image = nullptr;
+    void* webSocket = nullptr;
+    for (std::size_t i = 0; i < count && !webSocket; ++i) {
+        if (!assemblies[i]) continue;
+        void* candidate = api.assemblyImage(const_cast<void*>(assemblies[i]));
+        if (!candidate) continue;
+        void* klass = api.classFromName(candidate, "BestHTTP.WebSocket", "WebSocket");
+        if (klass) { image = candidate; webSocket = klass; }
+    }
+    if (!webSocket) {
+        if (thread) api.threadDetach(thread);
+        return false;
+    }
+    (void)image;
+    int messageHooks = 0;
+    void* iterator = nullptr;
+    while (const void* method = api.classMethods(webSocket, &iterator)) {
+        const char* name = api.methodName(method);
+        if (!name || !api.methodIsInstance(method)
+                || !typeMatches(api.returnType(method), "System.Void")) continue;
+        std::uint32_t params = api.paramCount(method);
+        if (std::strcmp(name, "Send") == 0 && params == 1
+                && typeMatches(api.paramType(method, 0), "System.Byte[]")) {
+            if (originalSend || hookMethod(method, reinterpret_cast<void*>(hookedSend),
+                           reinterpret_cast<void**>(&originalSend),
+                           "BestHTTP.WebSocket.Send(byte[])")) messageHooks++;
+        } else if (std::strstr(name, "<OnInternalRequestUpgraded>b__") != nullptr
+                && params == 2
+                && typeMatches(api.paramType(method, 0), "BestHTTP.WebSocket.WebSocketResponse")
+                && typeMatches(api.paramType(method, 1), "System.Byte[]")) {
+            if (originalBinary || hookMethod(method, reinterpret_cast<void*>(hookedBinary),
+                           reinterpret_cast<void**>(&originalBinary),
+                           "BestHTTP.WebSocket binary callback")) messageHooks++;
+        } else if (std::strcmp(name, "Close") == 0 && params == 0 && !originalClose) {
+            hookMethod(method, reinterpret_cast<void*>(hookedClose),
+                       reinterpret_cast<void**>(&originalClose), "BestHTTP.WebSocket.Close()");
+        }
+    }
+    if (thread) api.threadDetach(thread);
+    g_capture_message_hooks.store(messageHooks, std::memory_order_release);
+    if (messageHooks == 2) {
+        LOGI("ws capture ready (BestHTTP send+recv)");
+        return true;
+    }
+    LOGE("ws capture signature mismatch: installed %d/2", messageHooks);
+    return false;
+}
+
+void* bootstrap(void*) {
+    for (int attempt = 0; attempt < 240 && !g_capture_ready.load(); ++attempt) {
+        if (tryInstall()) {
+            g_capture_ready.store(true);
+            break;
+        }
+        usleep(500000);
+    }
+    if (!g_capture_ready.load()) LOGE("ws capture timed out");
+    return nullptr;
+}
+
+void start() {
+    if (g_capture_started.exchange(true)) return;
+    pthread_t thread;
+    if (pthread_create(&thread, nullptr, bootstrap, nullptr) == 0) {
+        pthread_detach(thread);
+    }
+}
+
+}  // namespace ws_capture
 
 // ------------------------------------------------------------------- entry
 int InstallInternal() {
@@ -394,9 +687,17 @@ int InstallInternal() {
 
 }  // namespace
 
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
+    g_vm = vm;
+    return JNI_VERSION_1_6;
+}
+
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_riichistyle_inject_ModuleEntry_nativeInstall(JNIEnv* env, jclass, jstring payload) {
     if (!payload) return 4;
+    if (g_vm == nullptr && env) env->GetJavaVM(&g_vm);
+    BindLiveSocketCallback(env);
+    ws_capture::start();
     const char* utf = env->GetStringUTFChars(payload, nullptr);
     if (!utf) return 4;
     const jsize utf_len = env->GetStringUTFLength(payload);
@@ -425,10 +726,12 @@ Java_dev_riichistyle_inject_ModuleEntry_nativeSelfCheck(JNIEnv* env, jclass) {
     std::string out = riichi::PatchScript(sample, active_payload);
     bool ok = out.find("__ap.install(this)") != std::string::npos;
     char buf[256];
-    std::snprintf(buf, sizeof(buf), "%s|hooks=%s|patched=%llu",
+    std::snprintf(buf, sizeof(buf), "%s|hooks=%s|patched=%llu|ws=%s/%d",
                   ok ? "ok" : "patch-logic-failed",
                   g_hook_summary.c_str(),
-                  static_cast<unsigned long long>(g_patched_chunks.load(std::memory_order_relaxed)));
+                  static_cast<unsigned long long>(g_patched_chunks.load(std::memory_order_relaxed)),
+                  g_capture_ready.load() ? "ready" : "pending",
+                  g_capture_message_hooks.load());
     return env->NewStringUTF(buf);
 }
 

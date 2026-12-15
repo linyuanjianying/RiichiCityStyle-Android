@@ -106,18 +106,26 @@ lsp_out="$out/lsp"
 lsp_base=${LSP_BASELINE_APK:-build/run-WHVjWY/RiichiCityInject-0.1.3-lsp.1.apk}
 api_jar=libs/api-82.jar
 printf '%s  %s\n' f48c635f1c7469fdec0e00ad2ea0b7a6b2f5b55065784a35b7ca3a84615e8e25 "$api_jar" | sha256sum -c -
+lspatch_jar=libs/lspatch-1.2.jar
+printf '%s  %s\n' a8d8ab24250d9260c5017aa090d140df125746dbe8f4e0d085541a0be980f9e5 "$lspatch_jar" | sha256sum -c -
 mkdir -p "$lsp_out"/{classes,dex,gen,native,tests}
+ort=libs/onnxruntime-android-1.30.0.aar
+printf '%s  %s\n' e7fb945e402205f6db858d65bb78d2bdb0812317b383976c9e3bceb4862c73f1 "$ort" | sha256sum -c -
+python3 - "$ort" "$lsp_out/ort.jar" <<'ORTJAR'
+import zipfile,sys
+with zipfile.ZipFile(sys.argv[1]) as src,open(sys.argv[2],'xb') as dst:dst.write(src.read('classes.jar'))
+ORTJAR
 
 # Host JVM: use the real org.json implementation, never the android.jar stubs.
 lsp_java=$lsp_src/src/dev/riichistyle
 lsp_tests=$lsp_src/tests/java/dev/riichistyle
-shared_java=("$java_src"/{Hand,Akagi,Replay,ResponseOptions,WaitScore}.java)
+shared_java=("$java_src"/{Hand,Akagi,Replay,CityRecord,ResponseOptions,WaitScore}.java)
 test_cp="$lsp_out/tests:$json"
 javac --release 8 -encoding UTF-8 -cp "$json" -d "$lsp_out/tests" \
- "${shared_java[@]}" "$lsp_java"/manager/*.java "$lsp_java"/inject/{TurnGate,TableVision,ModuleInfo,ExitSummary,ActionPlan}.java \
- "$lsp_tests"/inject/{TurnGateTest,TableVisionTest,ExitSummaryTest,ActionPlanTest}.java "$lsp_tests/manager/TablePolicyTest.java"
+ "${shared_java[@]}" "$lsp_java"/manager/{TablePolicy,HandTrial,RecordView,RackDocument}.java "$lsp_java"/inject/{TurnGate,TableVision,RackReader,FaceFeatures,VisibleRack,ModuleInfo,RunLog,ExitSummary,LiveSocket,LiveTable,Unattended}.java \
+ "$lsp_tests"/inject/{TurnGateTest,TableVisionTest,RackReaderTest,VisibleRackTest,PracticeTest,RunLogTest,ExitSummaryTest,HandTrialTest,LiveTableTest,UnattendedTest}.java "$lsp_tests"/manager/*.java
 failed=0
-for suite in ExitSummaryTest TurnGateTest TableVisionTest ActionPlanTest; do
+for suite in ExitSummaryTest TurnGateTest TableVisionTest VisibleRackTest PracticeTest RunLogTest LiveTableTest UnattendedTest; do
  if java -cp "$test_cp" "dev.riichistyle.inject.$suite"; then
   echo "$suite PASS"
  else
@@ -127,6 +135,7 @@ for suite in ExitSummaryTest TurnGateTest TableVisionTest ActionPlanTest; do
 done
 test "$failed" -eq 0
 java -cp "$luaj" lua -e 'arg={[1]="lsp/assets/local_cosmetics.lua"}; local ok,err=pcall(dofile,"lsp/tests/lua/payload_core_test.lua"); if not ok then print(err); os.exit(1) end'
+java -cp "$luaj" lua -e 'arg={[1]="lsp/assets/local_cosmetics.lua"}; local ok,err=pcall(dofile,"lsp/tests/lua/auto_test.lua"); if not ok then print(err); os.exit(1) end'
 
 # Host C++ tests for patch core, ELF symbol resolver, and AArch64 inline hook
 if command -v g++ >/dev/null; then
@@ -194,6 +203,16 @@ so_file="$lsp_out/native/libriichiinject.so"
  --end-group \
  -L"$api_lib" -llog -ldl -lm -lc "$api_lib/crtend_so.o"
 
+# Experimental Mortal engine (Rust) reused from the offline review library.
+review_out="$lsp_out/native-review"
+if ! command -v cargo >/dev/null; then
+ echo 'Rust cargo is required for the Mortal engine in the LSP module' >&2
+ exit 1
+fi
+ANDROID_HOME="$sdk" ANDROID_NDK_HOME="$ndk" bash offline-engine/build-native.sh "$review_out" arm64-v8a
+review_so="$review_out/arm64-v8a/libcityreview.so"
+test -s "$review_so"
+
 # Only the standalone status activity should load the JNI self-test in this diagnostic build.
 # Assemble an explicit asset directory without native_init.
 mkdir -p "$lsp_out/diagnostic-assets"
@@ -202,34 +221,46 @@ cp -R "$lsp_src/assets/META-INF" "$lsp_src/assets/xposed_init" "$lsp_src/assets/
 "${aapt[@]}" link -I "$jarfile" --manifest "$lsp_src/AndroidManifest.xml" --java "$lsp_out/gen" \
  -o "$lsp_out/resources.apk" -A "$lsp_out/diagnostic-assets" "$lsp_out/res.zip"
 # Launcher must compile with only Android and shared model sources, without Xposed.
-javac -encoding UTF-8 --release 8 -classpath "$jarfile" -d "$lsp_out/standalone" \
- "${shared_java[@]}" "$lsp_java"/manager/*.java "$lsp_java"/inject/{ModuleInfo,StatusActivity}.java
+javac -encoding UTF-8 --release 8 -classpath "$jarfile:$lspatch_jar:$lsp_out/ort.jar" -d "$lsp_out/standalone" \
+ "${shared_java[@]}" "$lsp_java"/manager/{TablePolicy,HandTrial,RecordView,RackDocument,ModelStore,PolicyStore,ImportTrace,MortalReview,MortalOnnx}.java "$lsp_java"/inject/{ModuleInfo,StatusActivity,ModuleEmbedder}.java
 echo 'Standalone launcher without Xposed PASS'
-javac -encoding UTF-8 --release 8 -classpath "$jarfile:$api_jar" -d "$lsp_out/classes" \
- "${shared_java[@]}" "$lsp_java"/{manager,inject}/*.java "$lsp_out/gen/dev/riichistyle/inject/R.java"
+javac -encoding UTF-8 --release 8 -classpath "$jarfile:$api_jar:$lsp_out/ort.jar:$lspatch_jar" -d "$lsp_out/classes" \
+ "${shared_java[@]}" "$lsp_java"/{manager,inject}/*.java "$lsp_src/src/org/lsposed/patch/KeystoreSpec.java" "$lsp_out/gen/dev/riichistyle/inject/R.java"
 # Use the compiled Android lifecycle callback with host-only session fixtures.
 # Keep the fixture output separate from classes, which is the only input to D8.
 window_test=$lsp_src/tests/window
 window_host=$lsp_out/window-host
 mkdir -p "$window_host"
 javac --release 8 -encoding UTF-8 -d "$window_host" "$window_test"/{Activity,GameMainActivity,Log,Session}.java
-window_cp="$window_host:$lsp_out/classes:$jarfile"
+window_cp="$window_host:$lsp_out/classes:$jarfile:$api_jar"
 javac --release 8 -encoding UTF-8 -cp "$window_cp" -d "$window_host" "$window_test/WindowTest.java"
 java -cp "$window_cp" dev.riichistyle.inject.WindowTest
 jar cf "$lsp_out/code.jar" -C "$lsp_out/classes" .
-java -XX:ActiveProcessorCount=2 -Xmx768m -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 \
- --release --min-api 26 --lib "$jarfile" --classpath "$api_jar" --output "$lsp_out/dex" "$lsp_out/code.jar"
+java -XX:ActiveProcessorCount=2 -Xmx1536m -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 \
+ --release --min-api 26 --lib "$jarfile" --classpath "$api_jar" --output "$lsp_out/dex" "$lsp_out/code.jar" "$lsp_out/ort.jar" "$lspatch_jar"
 
-python3 - "$lsp_out" "$lsp_src" "$so_file" <<'PY'
+python3 - "$lsp_out" "$lsp_src" "$so_file" "$review_so" <<'PY'
 import zipfile,sys,pathlib
 out=pathlib.Path(sys.argv[1])
 src=pathlib.Path(sys.argv[2])
 so=pathlib.Path(sys.argv[3])
+review=pathlib.Path(sys.argv[4])
 with zipfile.ZipFile(out/'resources.apk','a') as z:
  for name in ('akagi3p.safetensors','akagi4p.safetensors','LICENSE.txt','NOTICE'):
   z.write(pathlib.Path('app/src/main/assets/akagi')/name,'assets/akagi/'+name,compress_type=zipfile.ZIP_DEFLATED)
- z.write(out/'dex/classes.dex','classes.dex',compress_type=zipfile.ZIP_DEFLATED)
+ for dex in sorted((out/'dex').glob('classes*.dex')):
+  z.write(dex,dex.name,compress_type=zipfile.ZIP_DEFLATED)
  z.write(so,'lib/arm64-v8a/libriichiinject.so',compress_type=zipfile.ZIP_STORED)
+ z.write(review,'lib/arm64-v8a/libcityreview.so',compress_type=zipfile.ZIP_STORED)
+ with zipfile.ZipFile('libs/onnxruntime-android-1.30.0.aar') as aar:
+  for lib in ('libonnxruntime.so','libonnxruntime4j_jni.so'):
+   z.writestr('lib/arm64-v8a/'+lib,aar.read('jni/arm64-v8a/'+lib),compress_type=zipfile.ZIP_STORED)
+ lspatch_assets=pathlib.Path('libs/lspatch-assets')
+ for asset in sorted(lspatch_assets.rglob('*')):
+  if asset.is_file():
+   rel=asset.relative_to(lspatch_assets).as_posix()
+   if 'assets/'+rel not in z.namelist():
+    z.write(asset,'assets/'+rel,compress_type=zipfile.ZIP_DEFLATED)
  res_dir=src/'resources'
  if res_dir.is_dir():
   for p in sorted(res_dir.rglob('*')):
@@ -240,7 +271,7 @@ with zipfile.ZipFile(out/'resources.apk','a') as z:
 PY
 
 "$align" -p 4 "$lsp_out/resources.apk" "$lsp_out/aligned.apk"
-lsp_apk="$out/RiichiCityInject-0.1.3-lsp.6.apk"
+lsp_apk="$out/RiichiCityInject-0.1.3-lsp.29.apk"
 lsp_store=${LSP_SIGNING_STORE:-build/local.p12}
 if [[ ! -f "$lsp_store" ]]; then
  if [[ -n ${LSP_SIGNING_STORE:-} ]]; then exit 1; fi
@@ -252,6 +283,9 @@ java -jar "$bt/lib/apksigner.jar" verify --verbose "$lsp_apk"
 "$align" -c -p 4 "$lsp_apk"
 "${aapt[@]}" dump badging "$lsp_apk" | tee "$lsp_out/badging.txt"
 python3 tools/verify_lsp.py "$lsp_apk" "$lsp_out/badging.txt" "$bt/lib/apksigner.jar" "$lsp_base"
+java -cp "$test_cp" dev.riichistyle.inject.RackReaderTest "$lsp_apk"
+java -cp "$test_cp" dev.riichistyle.manager.RackDocumentTest
+java -cp "$test_cp" dev.riichistyle.manager.RecordViewTest "$lsp_apk"
 java -cp "$test_cp" dev.riichistyle.manager.TablePolicyTest "$lsp_apk"
-java -cp "$test_cp" dev.riichistyle.inject.ActionPlanTest "$lsp_apk"
+java -cp "$test_cp" dev.riichistyle.inject.HandTrialTest "$lsp_apk"
 sha256sum "$lsp_apk"

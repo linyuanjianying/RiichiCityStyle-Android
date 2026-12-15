@@ -9,13 +9,18 @@ PREFIX = 'RiichiCityStyle-Android/'
 
 
 def inputs():
-    names = ['LICENSE', 'NOTICE', 'build.sh', 'tools/verify_lsp.py', 'tools/package_lsp.py',
+    names = ['examples/riichi-city-sanma.jsonl', 'examples/riichi-city-calls.jsonl', 'LICENSE', 'NOTICE', 'build.sh', 'tools/verify_lsp.py', 'tools/package_lsp.py',
              'app/src/main/assets/LUAJ-LICENSE.txt']
-    names.extend('libs/' + lib + '.jar' for lib in ('api-82', 'luaj-jse-3.0.1', 'android-json-test'))
+    names.extend('libs/' + lib + '.jar' for lib in ('api-82', 'luaj-jse-3.0.1', 'android-json-test', 'lspatch-1.2'))
+    names.append('libs/onnxruntime-android-1.30.0.aar')
+    for path in (ROOT / 'libs' / 'lspatch-assets').rglob('*'):
+        if path.is_file(): names.append(path.relative_to(ROOT).as_posix())
+    for path in (ROOT / 'offline-engine').rglob('*'):
+        if path.is_file(): names.append(path.relative_to(ROOT).as_posix())
     names.extend('app/src/main/assets/akagi/' + f for f in
                  ('LICENSE.txt', 'NOTICE', 'akagi3p.safetensors', 'akagi4p.safetensors'))
     names.extend('app/src/main/java/dev/riichistyle/manager/' + cls + '.java'
-                 for cls in ('Hand', 'Akagi', 'Replay', 'ResponseOptions', 'WaitScore'))
+                 for cls in ('Hand', 'Akagi', 'Replay', 'CityRecord', 'ResponseOptions', 'WaitScore'))
     for path in (ROOT / 'lsp').rglob('*'):
         if path.is_symlink():
             raise ValueError('symlink in module tree')

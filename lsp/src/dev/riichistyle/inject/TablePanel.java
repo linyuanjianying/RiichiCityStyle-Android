@@ -1,258 +1,395 @@
 package dev.riichistyle.inject;
 
 import android.app.*;
+import android.content.res.ColorStateList;
 import android.graphics.*;
-import android.os.SystemClock;
-import android.text.InputType;
+import android.graphics.drawable.*;
+import android.os.*;
 import android.view.*;
 import android.widget.*;
-import dev.riichistyle.inject.TableWindow.Session;
-import dev.riichistyle.inject.TurnGate.Kind;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
-import dev.riichistyle.inject.ActionPlan.Option;
+import dev.riichistyle.inject.TableWindow.Session;
+import dev.riichistyle.inject.LiveTable.Snapshot;
 
-/** Controls live in the foreground game window. Opening this panel disarms the session. */
+/** Game-local, resource-independent controls for the structured live assistant. */
 final class TablePanel {
+    private static final int TOP=0xff19263a, BOTTOM=0xff101c2e, CARD=0xff202e43,
+        EDGE=0xff35435a, TRACK=0xff141d2e, GOLD=0xffe8bf79, WHITE=0xfff5f7fc,
+        MUTED=0xffb8c3d5, INK=0xff172236, SOFT=0xff33415a;
+    private static final int[] TIMES={0,5,15,30,60,120};
     private final Session s;
     private final Activity a;
+    private final Handler ui = new Handler(Looper.getMainLooper());
+    private final List<Runnable> refreshers = new ArrayList<Runnable>();
+    private Dialog panel;
+    private ScrollView scroll;
     private LinearLayout body;
-    private CheckBox single,exit;
-    private TextView selection;
-    private Button start;
-    private Spinner timer;
-    private static final int[] TIMES={0,5,15,30,60,120};
-    private int low,high;
-    TablePanel(Session session){s=session;a=s.host;low=s.low;high=s.high;}
-    private TextView label(String text){
-        TextView v=new TextView(a);v.setText(text);v.setTextSize(14);v.setTextColor(0xffe1f5ee);v.setPadding(0,s.dp(6),0,s.dp(4));body.addView(v);return v;
-    }
-    private Button button(String text,Runnable run){
-        Button b=new Button(a);b.setText(text);b.setAllCaps(false);b.setMinHeight(s.dp(48));b.setOnClickListener(v->run.run());body.addView(b);return b;
-    }
-    private CheckBox option(String text){
-        CheckBox box=new CheckBox(a);box.setText(text);box.setTextColor(Color.WHITE);box.setMinHeight(s.dp(48));body.addView(box);return box;
-    }
-    private void refreshSelection(){
-        ActionPlan plan=new ActionPlan(s.vision,s.draft);
-        selection.setText(plan.summary+(s.draft.contains(Option.PLAY)?"\n"+s.vision.readiness():""));
-        start.setText(s.draft.isEmpty()?"选择要启动的功能":plan.empty()?"去校准已选功能":single.isChecked()?"单步启动已就绪项":"连续启动已就绪项");
-    }
-    private void requestStart(){
-        if(s.busy){s.tell("正在处理，请稍后再启动");return;}
-        if(s.draft.isEmpty()){s.tell("请先勾选要用的功能");return;}
-        ActionPlan plan=new ActionPlan(s.vision,s.draft);
-        if(plan.empty()){calibrationMenu(true);return;}
-        if(exit.isChecked() && timer.getSelectedItemPosition()==0){s.tell("请先选择停止时间");return;}
-        s.minutes=TIMES[timer.getSelectedItemPosition()];s.prefs.edit().putInt("minutes",s.minutes).apply();
-        launch(false);
-    }
-    private void calibrationMenu(boolean selectedOnly){
-        java.util.List<String> names=new java.util.ArrayList<>();
-        java.util.List<Runnable> actions=new java.util.ArrayList<>();
-        if(!selectedOnly || s.draft.contains(Option.PLAY)){
-            names.add("切牌快速校准 · 一次定格");actions.add(this::quick);
-            if(s.vision.draw!=0){names.add("补录手牌 / 只读试算");actions.add(this::learn);}
-        }
-        for(Option opt:Option.values())if(!selectedOnly || s.draft.contains(opt)){
-            for(Kind k:opt.kinds){
-                names.add((s.vision.markers.containsKey(k)?"重录":"校准")+" · "+k.title+"双标记");
-                actions.add(()->freeze(k));
+    private TextView[] tabs;
+    private boolean wide;
+    private int current;
+    private final Runnable ticker = new Runnable() {
+        @Override public void run() {
+            if (panel == null || !panel.isShowing()) return;
+            for (int i = 0; i < refreshers.size(); i++) {
+                try { refreshers.get(i).run(); }
+                catch (RuntimeException ignored) { }
             }
+            ui.postDelayed(this, 400);
         }
-        final AlertDialog main=s.dialog;
-        main.dismiss();
-        s.dialog=new AlertDialog.Builder(a).setTitle("在对应练习画面中选一项")
-            .setItems(names.toArray(new String[0]),(d,i)->actions.get(i).run())
-            .setNegativeButton("返回助手",(d,i)->s.ui.post(()->{if(!s.closed)s.menu();})).show();
+    };
+
+    private interface Pick { void set(int index); }
+    private interface Flag { boolean on(); void set(boolean on); }
+    private interface Text { String get(); }
+
+    TablePanel(Session session) { s = session; a = s.host; }
+    private int dp(int v) { return s.dp(v); }
+    private GradientDrawable shape(int fill, int corner, int edge) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(dp(corner));
+        if (edge != 0) d.setStroke(Math.max(1, dp(1)), edge);
+        return d;
     }
-    private String delay(){return String.format(Locale.ROOT,"操作延迟  %.1f – %.1f 秒",low/10f,high/10f);}
-    private void sliders(){
-        TextView title=label(delay());SeekBar min=new SeekBar(a),max=new SeekBar(a);
-        for(SeekBar bar:new SeekBar[]{min,max}){
-            bar.setMax(50);bar.setProgress(bar==min?low:high);bar.setContentDescription(bar==min?"最小延迟":"最大延迟");
-            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-                public void onStartTrackingTouch(SeekBar b){} public void onStopTrackingTouch(SeekBar b){}
-                public void onProgressChanged(SeekBar b,int value,boolean user){
-                    if(!user)return;
-                    if(b==min){low=value;high=Math.max(high,low);max.setProgress(high);}
-                    else{high=value;low=Math.min(low,high);min.setProgress(low);}
-                    title.setText(delay());s.low=low;s.high=high;s.prefs.edit().putInt("low",low).putInt("high",high).apply();
-                }
-            });body.addView(bar,-1,s.dp(42));
+    private LinearLayout group(boolean horizontal) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(horizontal ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        if (horizontal) box.setGravity(Gravity.CENTER_VERTICAL);
+        return box;
+    }
+    private void add(LinearLayout parent, View v, int gap, boolean flex) {
+        boolean row = parent.getOrientation() == LinearLayout.HORIZONTAL;
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(row ? (flex ? 0 : -2) : -1, row ? -2 : (flex ? 0 : -2), flex ? 1 : 0);
+        if (row) p.setMarginStart(dp(gap)); else p.topMargin = dp(gap);
+        parent.addView(v, p);
+    }
+    private TextView label(String title, int size, int color, boolean bold) {
+        TextView t = new TextView(a);
+        t.setText(title); t.setTextSize(size); t.setTextColor(color);
+        t.setTypeface(Typeface.create("sans-serif", bold ? Typeface.BOLD : Typeface.NORMAL));
+        t.setIncludeFontPadding(false);
+        t.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        return t;
+    }
+    private void paint(TextView v, int fill, int color, int corner, int border) {
+        v.setTextColor(color);
+        v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x355ea6e2),
+                shape(fill, corner, border), shape(Color.WHITE, corner, 0)));
+    }
+    private TextView control(String title, boolean primary, Runnable click) {
+        TextView t = label(title, 14, WHITE, true);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(48));
+        t.setPadding(dp(6), dp(6), dp(6), dp(6));
+        t.setFocusable(true); t.setClickable(true);
+        t.setOnClickListener(v -> click.run());
+        paint(t, primary ? GOLD : CARD, primary ? INK : WHITE, 12, primary ? 0 : EDGE);
+        return t;
+    }
+    private void select(TextView[] items, int index, boolean main) {
+        for (int i = 0; i < items.length; i++) {
+            boolean on = i == index;
+            TextView v = items[i]; v.setSelected(on);
+            paint(v, on ? (main ? GOLD : SOFT) : Color.TRANSPARENT,
+                    on ? (main ? INK : GOLD) : MUTED, 10, 0);
         }
     }
-    void open(String previous){
-        ScrollView scroll=new ScrollView(a);body=new LinearLayout(a);body.setOrientation(LinearLayout.VERTICAL);
-        int pad=s.dp(18);body.setPadding(pad,0,pad,pad);scroll.addView(body);
-        body.setBackgroundColor(0xff142d2b);
-        scroll.setBackgroundColor(0xff142d2b);
-        TableVision v=s.vision;
-        label("已停止 · "+s.players+" 麻 · "+s.bounds.width()+" × "+s.bounds.height()+" · 已录 "+v.tiles.size()+" 种牌");
-        label("限允许自动操作的练习局。可先勾选，未校准的动作不会执行。");
-        for(Option opt:Option.values()){
-            CheckBox box=option(opt.title+"  ·  "+opt.available(v));
-            box.setChecked(s.draft.contains(opt));
-            box.setOnCheckedChangeListener((b,on)->{
-                if(on)s.draft.add(opt);else s.draft.remove(opt);
-                refreshSelection();
-            });
+    private TextView[] segments(LinearLayout parent, String[] names, int initial, boolean main, Pick pick) {
+        LinearLayout bar = group(true);
+        bar.setBackground(shape(TRACK, 13, 0));
+        bar.setPadding(dp(3), dp(3), dp(3), dp(3));
+        add(parent, bar, main ? 4 : 0, false);
+        TextView[] items = new TextView[names.length];
+        for (int i = 0; i < items.length; i++) {
+            final int index = i;
+            TextView t = control(names[i], false, () -> { select(items, index, main); pick.set(index); });
+            t.setTextSize(13); t.setMinHeight(dp(44)); items[i] = t;
+            add(bar, t, i == 0 ? 0 : 4, true);
         }
-        selection=label("");selection.setTextIsSelectable(true);selection.setTextColor(0xffffdf94);
-        single=option("单步核对 · 尝试一次即停止");single.setChecked(true);
-        single.setOnCheckedChangeListener((b,on)->refreshSelection());
-        start=button("启动",this::requestStart);
-        button("切牌快速校准 · 一次定格",this::quick);
-        button("校准和牌、跳过、结算、下一场或重连",()->calibrationMenu(false));
-        if(v.draw!=0)button("补录牌面或只读试算",this::learn);
-        button("仅识别 · 模型首选，不操作",()->launch(true));
-        label("最近取帧 · "+s.frameReport+"\n上次结果 · "+previous+"\n"+s.attempt).setTextIsSelectable(true);
-        label("最近一次手牌建议\n"+s.recommendation).setTextIsSelectable(true);
-        TextView model=label(s.modelReport);
-        button("自检 Akagi 三麻与四麻模型",()->s.selfTest(model));
-        button("当前 "+s.players+" 麻  ·  切换为 "+(7-s.players)+" 麻",()->{
-            s.dialog.dismiss();s.players=7-s.players;s.prefs.edit().putInt("players",s.players).apply();s.load();s.menu();
+        select(items, initial, main);
+        return items;
+    }
+    private LinearLayout card() {
+        LinearLayout box = group(false);
+        box.setBackground(shape(CARD, 14, EDGE));
+        box.setPadding(dp(12), dp(10), dp(12), dp(10));
+        add(body, box, 8, false);
+        return box;
+    }
+    private TextView detail(String title, Text value) {
+        LinearLayout box = card();
+        add(box, label(title, 12, GOLD, true), 0, false);
+        TextView t = label(value.get(), 14, WHITE, false);
+        t.setLineSpacing(dp(2), 1); t.setTextIsSelectable(true);
+        add(box, t, 5, false);
+        refreshers.add(() -> {
+            String next = value.get();
+            if (next == null) next = "";
+            if (!next.equals(String.valueOf(t.getText()))) t.setText(next);
         });
-        button("启动诊断 · 查看最近退出",()->{s.dialog.dismiss();s.dialog=ExitHistory.show(a,s.worker);});
-        label("开面板、离开前台或失焦即停止。登录和支付页面请保持停止。只支持自动理牌、单击出牌的 14 张门清手牌。");
-        sliders();
-        TextView level=label("训练随机性  "+s.randomness+" / 10  ·  0 保留模型选择");
-        SeekBar variation=new SeekBar(a);variation.setMax(10);variation.setProgress(s.randomness);
-        variation.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onStartTrackingTouch(SeekBar bar){} public void onStopTrackingTouch(SeekBar bar){}
-            public void onProgressChanged(SeekBar bar,int n,boolean user){
-                if(!user)return;s.randomness=n;s.prefs.edit().putInt("randomness",n).apply();
-                level.setText("训练随机性  "+n+" / 10  ·  "+n*10+"% 概率随机切牌");
-            }
-        });body.addView(variation,-1,s.dp(42));
-        String[] labels={"不限时","5 分钟","15 分钟","30 分钟","60 分钟","120 分钟"};
-        timer=new Spinner(a);timer.setAdapter(new ArrayAdapter<>(a,android.R.layout.simple_spinner_dropdown_item,labels));
-        for(int i=0;i<TIMES.length;i++)if(TIMES[i]==s.minutes)timer.setSelection(i);
-        label("定时停止  ·  默认只关自动操作");body.addView(timer,-1,s.dp(48));
-        exit=option("计时结束时同时关闭前台游戏窗口");
-        refreshSelection();
-        label("分项校准 · 定格时游戏仍在运行。只保存特征，记录后需重新点启动。");
-        button("单独校准第 1、13 张和摸牌位置",()->freeze(null));
-        label("特殊动作只作提示，命中后暂停。可将特定弹窗或界面录为禁止操作画面。");
-        for(Kind k:Kind.values())button((v.markers.containsKey(k)?"✓ ":"＋ ")+(k.readOnly()?"仅提示 · ":"")+k.title+"双标记",()->freeze(k));
-        button("清除这组校准…",()->{
-            s.dialog.dismiss();s.dialog=new AlertDialog.Builder(a).setMessage("清除当前版本、人数和分辨率的全部标记和牌面？")
-                .setNegativeButton("取消",null).setPositiveButton("清除",(d,i)->{s.vision=new TableVision(v.width);s.save();}).show();
+        return t;
+    }
+    private TextView detail(String title, String value) { return detail(title, () -> value); }
+
+    void open(String previous) {
+        wide = s.root.getWidth() >= dp(492) && s.root.getHeight() < dp(410);
+        panel = new Dialog(a, android.R.style.Theme_Material_Dialog_NoActionBar);
+        panel.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        s.dialog = panel;
+        panel.setOnDismissListener(d -> {
+            ui.removeCallbacks(ticker);
+            refreshers.clear();
+            if (s.dialog == panel) s.dialog = null;
         });
-        label("本次前台记录 · 离开后清空\n"+String.join("\n",s.history)).setTextIsSelectable(true);
-        s.dialog=new AlertDialog.Builder(a).setTitle("一番街助手  ·  "+ModuleInfo.MODULE_VERSION).setView(scroll).setNegativeButton("关闭",null).show();
+        LinearLayout root = group(false);
+        GradientDrawable surface = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{TOP, BOTTOM});
+        surface.setCornerRadius(dp(23));
+        surface.setStroke(Math.max(1, dp(1)), 0xff86734f);
+        root.setBackground(surface);
+        root.setPadding(dp(14), dp(7), dp(14), dp(12));
+        LinearLayout header = group(true);
+        add(root, header, 0, false);
+        TextView icon = label("一", 18, GOLD, true);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(shape(0xff393742, 10, 0xff786444));
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        header.addView(icon, dp(32), dp(35));
+        LinearLayout title = group(false);
+        add(header, title, 9, true);
+        add(title, label("一番街助手", 17, WHITE, true), 0, false);
+        if (!wide && s.root.getHeight() >= dp(435)) {
+            TextView sub = label("RIICHI CITY", 9, MUTED, true);
+            sub.setLetterSpacing(.17f);
+            add(title, sub, 2, false);
+        }
+        TextView state = label("实时牌局", 12, MUTED, false);
+        state.setBackground(shape(TRACK, 13, 0));
+        state.setPadding(dp(9), dp(5), dp(9), dp(5));
+        add(header, state, 4, false);
+        TextView hide = control("−", false, panel::dismiss);
+        hide.setTextSize(22); hide.setContentDescription("收起面板");
+        paint(hide, Color.TRANSPARENT, WHITE, 12, 0);
+        header.addView(hide, dp(48), dp(48));
+        tabs = segments(root, new String[]{"控制", "状态", "设置"}, 0, true, this::show);
+        scroll = new ScrollView(a);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setVerticalScrollBarEnabled(true);
+        body = group(false);
+        scroll.addView(body, new ScrollView.LayoutParams(-1, -2));
+        add(root, scroll, 0, true);
+        panel.setContentView(root);
+        panel.setCanceledOnTouchOutside(true);
+        Window w = panel.getWindow();
+        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        w.setDimAmount(.34f);
+        w.setGravity(Gravity.CENTER);
+        w.setTitle("一番街助手");
+        show(0);
+        panel.show();
+        int width = Math.min(dp(wide ? 468 : 384), s.root.getWidth() - dp(24));
+        int height = Math.min(dp(404), s.root.getHeight() - dp(20));
+        w.setLayout(Math.max(1, width), Math.max(1, height));
+        ui.postDelayed(ticker, 400);
     }
-    private void afterDismiss(Runnable action){
-        final int token=s.epoch;s.dialog.dismiss();
-        s.ui.postDelayed(()->{
-            if(s.closed || token!=s.epoch)return;
-            if(!s.ready() || !s.locate() || token!=s.epoch){s.tell("游戏画面变化，请重新打开助手");return;}
-            action.run();
-        },350);
+
+    private void show(int next) {
+        current = next;
+        refreshers.clear();
+        body.removeAllViews();
+        select(tabs, next, true);
+        if (next == 0) controls(); else if (next == 1) status(); else settings();
+        scroll.scrollTo(0, 0);
     }
-    private void launch(boolean preview){
-        final TableVision config=s.vision;
-        final ActionPlan plan=preview?null:new ActionPlan(config,s.draft);
-        afterDismiss(()->{
-            if(s.vision!=config || (!preview && plan.empty())){s.tell("配置变化，请重新核对");return;}
-            if(!preview && (a.isInMultiWindowMode() || a.isInPictureInPictureMode() || !s.watch())){
-                s.halt("无法跟踪触摸或窗口非全屏");s.tell(s.last);return;
-            }
-            s.epoch++;s.gate.stop();s.running=null;s.preview=preview;
-            s.frameReport="等待首次取帧";s.recommendation="本次尚无手牌建议";
-            if(!preview){
-                plan.arm(s.gate);s.running=plan;
-                s.gate.deadline=s.minutes==0?0:SystemClock.elapsedRealtime()+60000L*s.minutes;
-                s.single=single.isChecked();s.exitOnTimer=exit.isChecked();
-            }
-            s.record(preview?"仅识别":s.single?"单步核对":"连续模式");
-            s.stop.setVisibility(View.VISIBLE);s.handle.setText(preview?"试读":"运行");s.last=preview?"仅识别":"已启动";
-            s.startPolling();
+
+    private String tableSummary() {
+        Snapshot snap = s.live.snapshot();
+        if (snap != null && snap.players == 3) return "三麻 · 已自动调用三麻模型";
+        if (snap != null && snap.players == 4) return "四麻 · 已自动调用四麻模型";
+        return "等待实时牌局 · 自动识别三麻/四麻";
+    }
+
+    private void toggleCard(String title, String subtitle, Flag flag) {
+        LinearLayout box = card();
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout text = group(false);
+        add(box, text, 0, true);
+        add(text, label(title, 15, WHITE, true), 0, false);
+        TextView sub = label(subtitle, 11, MUTED, false);
+        sub.setLineSpacing(dp(1), 1);
+        add(text, sub, 3, false);
+        TextView pill = label("", 12, WHITE, true);
+        pill.setGravity(Gravity.CENTER);
+        pill.setMinWidth(dp(62));
+        pill.setMinHeight(dp(34));
+        add(box, pill, 10, false);
+        Runnable update = () -> {
+            boolean on = flag.on();
+            pill.setText(on ? "已开启" : "已关闭");
+            paint(pill, on ? GOLD : TRACK, on ? INK : MUTED, 17, on ? 0 : EDGE);
+        };
+        update.run();
+        refreshers.add(update);
+        box.setFocusable(true);
+        box.setClickable(true);
+        box.setOnClickListener(v -> { flag.set(!flag.on()); update.run(); });
+    }
+
+    private void controls() {
+        LinearLayout table = card();
+        add(table, label("当前牌桌 · 自动识别", 12, GOLD, true), 0, false);
+        TextView tableText = label(tableSummary(), 15, WHITE, true);
+        add(table, tableText, 5, false);
+        refreshers.add(() -> {
+            String next = tableSummary();
+            if (!next.equals(String.valueOf(tableText.getText()))) tableText.setText(next);
         });
-    }
-    private void quick(){ freeze(null,true); }
-    private void freeze(Kind kind){ freeze(kind,false); }
-    private void freeze(Kind kind,boolean quick){
-        afterDismiss(()->s.capture(im->{
-            String[] steps=quick?new String[]{"第 1 张中心","第 13 张中心","摸牌中心","本家回合独有图案","另一处仅本家回合出现的图案"}:kind==null?new String[]{"第 1 张中心","第 13 张中心","摸牌中心"}:
-                new String[]{kind==Kind.DRAW?"本家回合专属图案":kind==Kind.PAUSE?"禁止操作画面特征图案":kind.title+"按钮中心","另一处仅此时出现的固定图案"};
-            int[] points=new int[steps.length];int[] index={0};
-            FrameLayout stage=new FrameLayout(a);stage.setBackgroundColor(Color.BLACK);
-            ImageView view=new ImageView(a);view.setImageBitmap(s.frozen);view.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            stage.addView(view,-1,-1);TextView prompt=s.chip("点击"+steps[0]+"  ·  点此取消",0xdd173f38);
-            stage.addView(prompt,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-            prompt.setOnClickListener(b->s.releaseFreeze());
-            view.setOnTouchListener((b,e)->{
-                if(e.getActionMasked()!=MotionEvent.ACTION_UP || index[0]>=steps.length)return true;
-                Matrix inverse=new Matrix();if(!view.getImageMatrix().invert(inverse))return true;
-                float[] pos={e.getX(),e.getY()};inverse.mapPoints(pos);
-                if(pos[0]<0 || pos[0]>=im.w || pos[1]<0 || pos[1]>=540)return true;
-                points[index[0]]=im.point((int)pos[0],(int)pos[1]);index[0]++;
-                if(index[0]<steps.length){prompt.setText("点击"+steps[index[0]]+"  ·  点此取消");return true;}
-                if(quick){
-                    try{
-                        TableVision staged=s.vision.quickDraft(im,points);
-                        view.setImageDrawable(null);
-                        stage.setVisibility(View.INVISIBLE);
-                        editHand(im,staged);
-                    }catch(IllegalArgumentException invalid){s.tell(invalid.getMessage());s.releaseFreeze();}
-                    return true;
-                }
-                try{
-                    if(kind==null)s.vision.layout(points[0],points[1],points[2]);
-                    else s.vision.mark(kind,im,points[0],points[1]);
-                    s.save();
-                }catch(IllegalArgumentException invalid){s.tell(invalid.getMessage());}
-                finally{s.releaseFreeze();}
-                return true;
-            });
-            s.overlay.addView(stage,-1,-1);
-        }));
-    }
-    private void learn(){
-        afterDismiss(()->s.capture(im->editHand(im,s.vision)));
-    }
-    private void editHand(TableVision.Image im,TableVision draft){
-            try{
-                EditText input=new EditText(a);input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-                String captured=String.join(" ",draft.readHand(im));
-                input.setText(captured);input.selectAll();
-                LinearLayout group=new LinearLayout(a);group.setOrientation(LinearLayout.VERTICAL);
-                ImageView row=new ImageView(a);row.setAdjustViewBounds(true);
-                int y=Math.max(0,draft.first/im.w-60);
-                row.setImageBitmap(Bitmap.createBitmap(s.frozen,0,y,im.w,Math.min(120,540-y)));
-                group.addView(row,-1,-2);group.addView(input,-1,-2);
-                TextView result=new TextView(a);result.setTextIsSelectable(true);
-                result.setText("试算不会保存牌面或触摸牌桌。点击记录才会保存。");group.addView(result,-1,-2);
-                ScrollView scroll=new ScrollView(a);scroll.addView(group);
-                AlertDialog dialog=s.dialog=new AlertDialog.Builder(a).setTitle(s.players+" 麻 · 从左到右填 14 张，空格分开")
-                    .setMessage("万筒索字用 m p s z，赤五用 0，字牌按东南西北白发中。例 1m 0p 3s 7z，未知用 -。")
-                    .setView(scroll).setNegativeButton("取消",null).setNeutralButton("只读试算",null).setPositiveButton("记录",null).show();
-                Button trial=dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
-                trial.setOnClickListener(b->{
-                    if(s.busy){s.tell("正在处理，请稍后");return;}
-                    final String text=input.getText().toString();final int count=s.players;
-                    final String source=text.equals(captured)?"取帧识别":"手工修正";
-                    trial.setEnabled(false);s.busy=true;result.setText("正在试算…");
-                    s.worker.execute(()->{
-                        String report=dev.riichistyle.manager.HandTrial.evaluate(s.policy,count,text);
-                        s.ui.post(()->{
-                            s.busy=false;
-                            if(s.closed || !dialog.isShowing())return;
-                            trial.setEnabled(true);
-                            result.setText(text.equals(input.getText().toString())?source+" · "+report:"输入已变化，请重新试算");
-                            scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
-                        });
-                    });
-                });
-                dialog.setOnDismissListener(d->{row.setImageDrawable(null);s.releaseFreeze();});
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{
-                    try{
-                        if(s.closed || !dialog.isShowing())return;
-                        String faces=input.getText().toString().replace('，',' ').replace(',',' ').replace('、',' ').replace('　',' ');
-                        draft.learn(im,faces);s.vision=draft;s.save();dialog.dismiss();
+
+        toggleCard("出牌提示", "在推荐切牌的牌头显示猫头徽章与模型建议",
+                new Flag() {
+                    public boolean on() { return s.hintsOn || s.auto.enabled(); }
+                    public void set(boolean on) {
+                        if (s.auto.enabled()) { s.tell("无人值守开启时自动显示出牌提示"); return; }
+                        s.setHints(on);
                     }
-                    catch(IllegalArgumentException invalid){input.setError(invalid.getMessage());}
                 });
-            }catch(RuntimeException | OutOfMemoryError failure){s.releaseFreeze();s.tell("请重新校准牌位");}
+        toggleCard("无人值守", "模型自动切牌、立直、吃碰杠、和牌与跳过",
+                new Flag() {
+                    public boolean on() { return s.auto.enabled(); }
+                    public void set(boolean on) { s.setUnattended(on); }
+                });
+        TextView note = label("自动确认当前牌局并调用对应模型\n三麻/四麻模型请在「模块首页」导入与切换\n出牌提示与无人值守可同时开启 · 仅练习桌使用", 12, MUTED, false);
+        note.setGravity(Gravity.CENTER);
+        add(body, note, 8, false);
     }
+
+    private void status() {
+        add(body, control("详细日志", false, this::logs), 8, false);
+        detail("当前可操作状态", () -> s.liveStatus + (s.live.snapshot().myAction ? "\n本人回合 · 可决策" : ""));
+        detail("当前结构化牌局", () -> {
+            String rack = s.visibleReport;
+            if (rack != null && !rack.isEmpty()) return rack;
+            return s.frameReport;
+        });
+        detail("无人值守状态", () -> s.auto.status() + (s.auto.note().isEmpty() ? "" : "\n" + s.auto.note()));
+        final String stop = s.log.lastStop();
+        if (!stop.isEmpty()) detail("最近一次停止原因", stop);
+        detail("上次建议", () -> s.recommendation.equals("尚无手牌推荐") ? "尚无手牌推荐" : s.recommendation + (s.frameReport.isEmpty() ? "" : "\n" + s.frameReport));
+        detail("无人值守记录", () -> s.attempt);
+        TextView model = detail("模型 · 依据完整实时局面", () -> s.modelReport);
+        add(body, control("检查模型", false, () -> s.selfTest(model)), 8, false);
+        add(body, control("查看退出记录", false, () -> { panel.dismiss(); s.dialog = ExitHistory.show(a, s.worker); }), 8, false);
+        TextView version = label(ModuleInfo.MODULE_VERSION + "   ·   实时协议数据", 12, MUTED, false);
+        version.setGravity(Gravity.CENTER);
+        add(body, version, 10, false);
+    }
+
+    private void logs() {
+        refreshers.clear();
+        body.removeAllViews();
+        scroll.scrollTo(0, 0);
+        LinearLayout row = group(true);
+        add(body, row, 8, false);
+        add(row, control("返回状态", false, () -> show(1)), 0, true);
+        add(row, control("复制日志", true, () -> {
+            try {
+                android.content.ClipData clip = android.content.ClipData.newPlainText("一番街诊断", s.log.report());
+                android.os.PersistableBundle extras = new android.os.PersistableBundle();
+                extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true);
+                clip.getDescription().setExtras(extras);
+                a.getSystemService(android.content.ClipboardManager.class).setPrimaryClip(clip);
+                Toast.makeText(a, "日志已复制", Toast.LENGTH_SHORT).show();
+            } catch (RuntimeException e) { s.tell("无法复制，请长按日志选择文字"); }
+        }), 8, true);
+        add(body, label("仅存本机，含手牌和建议。不记录原始通信帧或账号信息。", 12, MUTED, false), 8, false);
+        add(body, control("清空日志", false, () -> {
+            body.removeAllViews(); scroll.scrollTo(0, 0);
+            detail("清空日志？", "将移除本机详细日志和最近停止原因。");
+            add(body, control("取消", false, this::logs), 8, false);
+            add(body, control("确认清空", false, () -> { s.clearLog(); logs(); }), 8, false);
+        }), 6, false);
+        detail("运行诊断", s.log.report());
+    }
+
+    private void settings() {
+        LinearLayout timing = card();
+        add(timing, label("无人值守定时停止", 14, WHITE, true), 0, false);
+        add(timing, label(duration(), 13, GOLD, true), 4, false);
+        LinearLayout line = group(true);
+        add(timing, line, 6, false);
+        add(line, label("操作延迟", 14, WHITE, true), 0, true);
+        TextView delay = label("", 13, GOLD, true);
+        add(line, delay, 0, false);
+        SeekBar min = new SeekBar(a), max = new SeekBar(a);
+        Runnable updateDelay = () -> delay.setText(String.format(Locale.ROOT, "%.1f – %.1f 秒", s.low / 10f, s.high / 10f));
+        updateDelay.run();
+        for (SeekBar bar : new SeekBar[]{min, max}) {
+            boolean lower = bar == min;
+            LinearLayout row = group(true);
+            add(timing, row, 0, false);
+            String name = lower ? "最短" : "最长";
+            add(row, label(name, 12, MUTED, false), 0, false);
+            bar.setContentDescription(name + "操作延迟，单位为十分之一秒");
+            bar.setMax(50);
+            bar.setProgress(lower ? s.low : s.high);
+            bar.setProgressTintList(ColorStateList.valueOf(GOLD));
+            bar.setThumbTintList(ColorStateList.valueOf(GOLD));
+            bar.setMinimumHeight(dp(44));
+            add(row, bar, 4, true);
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                public void onStartTrackingTouch(SeekBar v) {}
+                public void onStopTrackingTouch(SeekBar v) {}
+                public void onProgressChanged(SeekBar v, int value, boolean user) {
+                    if (!user) return;
+                    if (lower) { s.low = value; s.high = Math.max(s.low, s.high); max.setProgress(s.high); }
+                    else { s.high = value; s.low = Math.min(s.low, s.high); min.setProgress(s.low); }
+                    s.auto.delayMin = s.low; s.auto.delayMax = s.high;
+                    s.prefs.edit().putInt("low", s.low).putInt("high", s.high).apply();
+                    updateDelay.run();
+                }
+            });
+        }
+        LinearLayout randomRow = group(true);
+        add(timing, randomRow, 4, false);
+        add(randomRow, label("训练随机性", 14, WHITE, true), 0, true);
+        TextView randomValue = label(s.randomLevel + " 级", 13, GOLD, true);
+        add(randomRow, randomValue, 0, false);
+        SeekBar randomBar = new SeekBar(a);
+        randomBar.setContentDescription("训练随机性，0 到 10 级");
+        randomBar.setMax(10);
+        randomBar.setProgress(s.randomLevel);
+        randomBar.setProgressTintList(ColorStateList.valueOf(GOLD));
+        randomBar.setThumbTintList(ColorStateList.valueOf(GOLD));
+        randomBar.setMinimumHeight(dp(44));
+        add(timing, randomBar, 0, false);
+        randomBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar v) {}
+            public void onStopTrackingTouch(SeekBar v) {}
+            public void onProgressChanged(SeekBar v, int value, boolean user) {
+                if (!user) return;
+                s.randomLevel = value; s.auto.randomLevel = value;
+                s.prefs.edit().putInt("random", value).apply();
+                randomValue.setText(value + " 级");
+            }
+        });
+        add(body, control("定时停止  ·  " + duration(), false, () -> {
+            body.removeAllViews(); scroll.scrollTo(0, 0);
+            for (int i = 0; i < TIMES.length; i += 2) {
+                LinearLayout row = group(true);
+                add(body, row, 8, false);
+                for (int j = i; j < i + 2; j++) {
+                    final int value = TIMES[j];
+                    add(row, control(value == 0 ? "不限时" : value + " 分钟", value == s.minutes, () -> {
+                        s.minutes = value;
+                        s.prefs.edit().putInt("minutes", value).apply();
+                        show(2);
+                    }), j == i ? 0 : 10, true);
+                }
+            }
+        }), 8, false);
+        add(body, label("延迟、随机性和定时用于无人值守。关闭开关或离开游戏即停止。", 12, MUTED, false), 10, false);
+    }
+    private String duration() { return s.minutes == 0 ? "不限时" : s.minutes + " 分钟"; }
 }

@@ -110,7 +110,7 @@ print(s:view().match.head)
 
 ## LSP 注入模块（一番街本机注入）
 
-独立模块 `dev.riichistyle.inject` 当前为 `0.1.3-lsp.6`，支持 Android 8.0 及以上 ARM64。运行 `LSP_ONLY=1 bash build.sh` 可单独构建。使用方法见[模块说明](lsp/README.md)，限制与测试证据见[第 6 版验收记录](docs/acceptance/RiichiCityInject-0.1.3-lsp.6-acceptance.md)。
+独立模块 `dev.riichistyle.inject` 当前为 `0.1.3-lsp.29`，支持 Android 8.0 及以上 ARM64。游戏内通过进程内 WebSocket 旁路读取实时结构化牌局数据（手牌、摸牌、牌河、副露、场风/自风与可操作状态），并在本人操作窗口执行无人值守自动切牌、立直、吃碰杠、和牌等操作，不再使用画面识别。运行 `LSP_ONLY=1 bash build.sh` 可单独构建。使用方法见[模块说明](lsp/README.md)。
 
 第 6 版保留第 5 版的启动诊断和窗口清理逻辑。游戏内原生装扮仍处于暂停状态。助手需要手动校准，完整免校准读取及实局动作确认仍待完成。真机操作由用户自行完成。
 
@@ -130,6 +130,6 @@ export ANDROID_NDK_HOME=/path/to/android-ndk
 bash build.sh
 ```
 
-脚本依次执行管理端 Java/Lua 单元测试、构建管理端 APK（`RiichiCityStyle-0.1.3-android.25.apk`），再执行 LSP 注入模块的 Lua 载荷测试与 C++ 原生单元测试（补丁核心、ELF 符号解析、AArch64 内联 Hook），最后交叉编译 `libriichiinject.so` 并打包签名 `RiichiCityInject-0.1.3-lsp.6.apk`。输出位于 build/run-*/。本机构建测试签名存放在 build/local.p12，请勿公开分发密钥。源码包不含签名私钥，换环境后生成的新签名无法直接覆盖已安装版本。准备卸载前请先导出备份。
+脚本依次执行管理端 Java/Lua 单元测试、构建管理端 APK（`RiichiCityStyle-0.1.3-android.25.apk`），再执行 LSP 注入模块的 Lua 载荷测试与 C++ 原生单元测试（补丁核心、ELF 符号解析、AArch64 内联 Hook），最后交叉编译 `libriichiinject.so` 并打包签名 `RiichiCityInject-0.1.3-lsp.29.apk`。输出位于 build/run-*/。本机构建测试签名存放在 build/local.p12，请勿公开分发密钥。源码包不含签名私钥，换环境后生成的新签名无法直接覆盖已安装版本。准备卸载前请先导出备份。
 
 测试范围涵盖完整性、去重、来源隔离、恢复和损坏拦截，不含真机界面或游戏客户端兼容性测试。

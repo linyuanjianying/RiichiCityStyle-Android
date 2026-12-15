@@ -33,7 +33,7 @@ public final class TurnGateTest {
         gate.recover=true;gate.deadline=now+5000;quiet(lost,32);check(!gate.armed());
     }
     void gestures(){
-        gate.play=true;quiet(draw,2);gate.touch(0);quiet(draw,8);
+        gate.play=true;quiet(draw,2);quiet(frame(Kind.DRAW,"noise"),1);gate.touch(0);quiet(draw,8);
         for(int action:new int[]{5,2,6,2}){gate.touch(action);quiet(frame(Kind.DRAW,"B"),4);check(gate.holding);}
         gate.touch(1);check(!gate.holding);quiet(null,8);quiet(draw,6);
         Frame next=frame(Kind.DRAW,"B");expect(next);quiet(null,4);quiet(next,5);

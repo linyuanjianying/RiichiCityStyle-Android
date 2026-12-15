@@ -59,6 +59,21 @@ int main() {
     const std::string other = "return { hello = 1 }\n";
     assert(riichi::PatchScript(other, payload) == other);
 
+    // 7. Game state Update gets the per-frame tick hook once.
+    const std::string update =
+        "function M:Update()\n"
+        "    if self.isStopUpdate then return end\n"
+        "    self:UpdateComponents()\n"
+        "end\n"
+        "return M\n";
+    std::string ticked = riichi::PatchScript(update, payload);
+    assert(ticked.find("AkagiPlusLocalCosmetics.autoTick") != std::string::npos);
+    assert(ticked.find("self:UpdateComponents()") != std::string::npos);
+    assert(riichi::PatchScript(ticked, payload) == ticked);
+    const std::string updateWithReturn = "local M = {}\n" + update;
+    std::string tickedReturn = riichi::PatchScript(updateWithReturn, payload);
+    assert(tickedReturn.find("AkagiPlusLocalCosmetics.autoTick") != std::string::npos);
+
     std::cout << "patch core tests passed\n";
     return 0;
 }

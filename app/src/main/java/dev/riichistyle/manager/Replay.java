@@ -28,7 +28,7 @@ public final class Replay {
         }
     }
     final Group[] ownGroups;
-    final boolean afterCall, redDiscard, missedRon;
+    public final boolean afterCall, redDiscard, missedRon;
     final int offeredBy; // relative seat, or -1 for our own turn
     boolean response() { return offeredBy > 0; }
     final int remainingDraws, kans;
@@ -437,12 +437,40 @@ public final class Replay {
     // An incomplete City draw may end the input before the first decision.
     // Validate the draw order without fabricating a tile or changing the visible prefix.
     static List<Replay> read(InputStream input, int self, boolean responses, boolean awaitingDraw) throws Exception {
+        return read(input,self,responses,awaitingDraw,null);
+    }
+
+    // A file can end between decisions. Copy only the selected player's rack, not the last decision.
+    static final class RackState {
+        int players, wind, kyoku, honba, north, seatWind, discards;
+        String hand="", draw="", markers="";
+        boolean finished, missingDraw, combined, afterCall, riichi;
+        Group[] groups=new Group[0];
+        private void capture(Round r,boolean pendingDraw){
+            if(r==null || r.ended){finished=true;return;}
+            players=r.n; wind=r.wind; kyoku=r.kyoku; honba=r.honba; north=r.kita[0];
+            seatWind=(r.n-r.dealer)%r.n; discards=r.history[0].size();
+            riichi=r.accepted[0] || r.declared[0]>=0;
+            groups=r.ownGroups.toArray(new Group[0]);
+            markers=compact(r.markers);
+            missingDraw=pendingDraw;
+            if(pendingDraw)return;
+            List<Integer> tiles=new ArrayList<>(r.hands[0]);
+            boolean active=r.active==0;
+            check(tiles.size()==(active?14:13)-3*groups.length,"手牌与面子数不符");
+            afterCall=active && !r.drawn;
+            if(active && r.drawn && !combined)draw=compact(Collections.singletonList(tiles.remove(tiles.size()-1)));
+            tiles.sort(Comparator.comparingInt(Replay::kind));
+            hand=compact(tiles);
+        }
+    }
+    static List<Replay> read(InputStream input, int self, boolean responses, boolean awaitingDraw, RackState tail) throws Exception {
         BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8.newDecoder()));
         List<Replay> result = new ArrayList<>();
         Round round = null;
         JSONArray names = null;
         StringBuilder line = new StringBuilder();
-        int number = 1;
+        int number = 1, numberOfRounds = 0;
         try {
             for (int total = 0; ; total++) {
                 int c = reader.read();
@@ -456,6 +484,11 @@ public final class Replay {
                     JSONObject e = new JSONObject(tok);
                     check(tok.nextClean() == 0, "多余数据");
                     String type = e.getString("type");
+                    if(tail!=null){
+                        check(!e.has("cmd") && !e.has("body"),"牌谱格式混用");
+                        if(type.equals("start_game") && !e.isNull("id"))
+                            check(Integer.toString(self).equals(e.get("id").toString()),"本人座位与牌谱不符");
+                    }
                     switch (type) {
                         case "start_game": case "end_game":
                             check(round == null, "局未结束");
@@ -464,6 +497,7 @@ public final class Replay {
                         case "start_kyoku":
                             check(round == null, "重复开局");
                             round = new Round(e, self, names);
+                            numberOfRounds++;
                             round.appendVisible(e,type);
                             break;
                         case "end_kyoku": check(round != null, "未开局"); round = null; break;
@@ -479,7 +513,11 @@ public final class Replay {
         }
         if (awaitingDraw) {
             check(round != null && round.canDraw(0), "等待中的本人摸牌顺序错误");
-        } else check(!result.isEmpty(), "没有本人可见的摸牌或吃碰局面");
+        } else if(tail==null)check(!result.isEmpty(), "没有本人可见的摸牌或吃碰局面");
+        if(tail!=null){
+            check(numberOfRounds>0,"没有开局记录");
+            tail.capture(round,awaitingDraw);
+        }
         return result;
     }
 }

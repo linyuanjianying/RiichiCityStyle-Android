@@ -50,6 +50,7 @@ final class TurnGate {
             status="手动接管 · 等待新局面";
         }else if(action==1 || action==3)holding=false;
     }
+    void confirmRack(){cancel();blockedKey=null;}
     boolean expire(long now){
         if(deadline==0||now<deadline)return false;
         stop();status="计时结束 · 自动操作已关闭";return true;
@@ -70,9 +71,8 @@ final class TurnGate {
         lastSeen=now;
         if(!recover)resetRecovery();
         if(frame==null){
-            cancel();status=clear?"等待已校准画面":"识别不确定 · 暂停";return null;
+            cancel();status=clear?"等待完整画面":"识别不确定 · 暂停";return null;
         }
-        latest=frame.key;
         if(!frame.key.equals(observed)){
             cancel();observed=frame.key;stableFrames=1;
             // Start the ten-second clock at the first sample, never across a capture gap.
@@ -80,6 +80,7 @@ final class TurnGate {
             status="等待画面稳定";return null;
         }
         if(++stableFrames<2)return null;
+        latest=frame.key; // One transient mismatch must not release manual control.
         if(frame.kind!=Kind.RECONNECT)resetRecovery();
         if(unknownTouch){heldKey=frame.key;unknownTouch=false;}
         if(frame.key.equals(heldKey)){status="手动接管 · 等待新局面";return null;}

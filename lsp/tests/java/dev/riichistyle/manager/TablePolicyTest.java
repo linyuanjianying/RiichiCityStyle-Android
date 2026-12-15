@@ -1,10 +1,12 @@
 package dev.riichistyle.manager;
 
 import java.io.DataInputStream;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -49,9 +51,9 @@ public final class TablePolicyTest {
     private static void redFives() {
         check("赤五万".equals(TablePolicy.tileName("0m")), "red man");
         check("赤五筒".equals(TablePolicy.tileName("0p")), "red pin");
-        check("赤五索".equals(TablePolicy.tileName("0s")), "red sou");
+        check("赤五条".equals(TablePolicy.tileName("0s")), "red sou");
         check("五筒".equals(TablePolicy.tileName("5p")), "normal five");
-        check("东".equals(TablePolicy.tileName("1z")) && "中".equals(TablePolicy.tileName("7z")), "honors");
+        check("东风".equals(TablePolicy.tileName("1z")) && "红中".equals(TablePolicy.tileName("7z")), "honors");
         check(TablePolicy.discardIndex(SANMA, 13) == 6, "keep red when ordinary five available");
         check(TablePolicy.discardIndex(SANMA, 22) == 13, "only red five available");
         check(TablePolicy.discardIndex(YONMA, 4) == 13, "prefer duplicate draw");
@@ -136,6 +138,25 @@ public final class TablePolicyTest {
         }
     }
 
+
+    private static void recommendations(TablePolicy policy) throws Exception {
+        try (InputStream in = new FileInputStream("examples/riichi-city-sanma.jsonl")) {
+            List<Replay> frames = CityRecord.read(in, 0);
+            check(!frames.isEmpty(), "example frames");
+            Replay frame = frames.get(0);
+            List<TablePolicy.Recommendation> recs = policy.liveRecommendations(frame, 4);
+            check(!recs.isEmpty() && recs.size() <= 4, "recommendation count");
+            int index = policy.liveDiscardIndex(frame);
+            String[] faces = RecordView.expand(frame.hand);
+            check(index >= 0 && recs.get(0).face.equals(faces[index]), "top recommendation equals advice");
+            double sum = 0;
+            for (TablePolicy.Recommendation rec : recs) {
+                check(rec.weight > 0 && rec.weight <= 100 && !rec.face.isEmpty(), "weight bounds");
+                sum += rec.weight;
+            }
+            check(sum <= 100.01, "softmax sum");
+        }
+    }
     public static void main(String[] args) throws Exception {
         check(args.length == 1, "usage: TablePolicyTest <apk>");
         invalidHands();
@@ -147,6 +168,7 @@ public final class TablePolicyTest {
             inference(zip, policy, 3, SANMA);
             inference(zip, policy, 4, YONMA);
             inference(zip, policy, 3, SANMA);
+            recommendations(policy);
             loadFailures(zip);
         }
         System.out.println("TablePolicyTest PASS");
