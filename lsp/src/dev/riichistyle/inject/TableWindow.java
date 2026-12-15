@@ -142,47 +142,74 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             handleSide = prefs.getInt("handleSide", 0) == 1 ? 1 : 0;
             handleFrac = Math.max(0f, Math.min(0.94f, prefs.getFloat("handleFrac", 0.40f)));
             handle.setDockRight(handleSide == 1);
-            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(dp(24), dp(60), Gravity.TOP | Gravity.START);
+            final int handleSlop = ViewConfiguration.get(host).getScaledTouchSlop();
+            FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(
+                    dp(SideHandleView.TOUCH_WIDTH_DP), dp(SideHandleView.TOUCH_DP),
+                    Gravity.TOP | Gravity.START);
             overlay.addView(handle, hp);
             handle.setOnClickListener(v -> menu());
             handle.setOnTouchListener(new View.OnTouchListener() {
                 float downX, downY;
                 int startTop, startLeft;
-                boolean moved;
+                boolean moved, cancelled;
                 @Override public boolean onTouch(View v, MotionEvent e) {
-                    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
                     int action = e.getActionMasked();
+                    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
                     if (action == MotionEvent.ACTION_DOWN) {
                         downX = e.getRawX(); downY = e.getRawY();
-                        startTop = lp.topMargin; startLeft = lp.leftMargin; moved = false;
+                        startTop = lp.topMargin; startLeft = lp.leftMargin;
+                        moved = false; cancelled = false;
+                        v.setPressed(true);
+                        return true;
+                    }
+                    if (action == MotionEvent.ACTION_POINTER_DOWN || e.getPointerCount() > 1
+                            || action == MotionEvent.ACTION_CANCEL) {
+                        cancelled = true;
+                        v.setPressed(false);
+                        if (moved) {
+                            lp.gravity = Gravity.TOP | Gravity.START;
+                            lp.leftMargin = startLeft; lp.topMargin = startTop;
+                            v.setLayoutParams(lp);
+                            handleSide = startLeft + v.getWidth() / 2 < overlay.getWidth() / 2 ? 0 : 1;
+                            handle.setDockRight(handleSide == 1);
+                            placeHandle();
+                        }
+                        return true;
+                    }
+                    if (cancelled) {
+                        if (action == MotionEvent.ACTION_UP) cancelled = false;
                         return true;
                     }
                     if (action == MotionEvent.ACTION_MOVE) {
                         float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
-                        if (!moved && Math.abs(dx) + Math.abs(dy) < dp(8)) return true;
+                        if (!moved && Math.max(Math.abs(dx), Math.abs(dy)) <= handleSlop) return true;
                         moved = true;
                         int maxLeft = Math.max(0, overlay.getWidth() - v.getWidth());
                         int maxTop = Math.max(0, overlay.getHeight() - v.getHeight());
                         lp.gravity = Gravity.TOP | Gravity.START;
-                        lp.leftMargin = clamp(startLeft + Math.round(dx), 0, maxLeft);
-                        lp.topMargin = clamp(startTop + Math.round(dy), 0, maxTop);
+                        lp.leftMargin = clamp(Math.round(startLeft + dx), 0, maxLeft);
+                        lp.topMargin = clamp(Math.round(startTop + dy), 0, maxTop);
                         v.setLayoutParams(lp);
+                        handleSide = lp.leftMargin + v.getWidth() / 2f < overlay.getWidth() / 2f ? 0 : 1;
+                        handle.setDockRight(handleSide == 1);
                         return true;
                     }
-                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                        if (!moved) {
-                            if (action == MotionEvent.ACTION_UP) v.performClick();
-                            return true;
-                        }
+                    if (action == MotionEvent.ACTION_UP) {
+                        v.setPressed(false);
+                        if (!moved) { v.performClick(); return true; }
                         FrameLayout.LayoutParams end = (FrameLayout.LayoutParams) v.getLayoutParams();
-                        handleSide = end.leftMargin + v.getWidth() / 2 < overlay.getWidth() / 2 ? 0 : 1;
-                        handle.setDockRight(handleSide == 1);
+                        int maxLeft = Math.max(0, overlay.getWidth() - v.getWidth());
+                        int maxTop = Math.max(0, overlay.getHeight() - v.getHeight());
+                        end.gravity = Gravity.TOP | Gravity.START;
+                        end.leftMargin = handleSide == 1 ? maxLeft : 0;
+                        end.topMargin = clamp(end.topMargin, 0, maxTop);
+                        v.setLayoutParams(end);
                         handleFrac = overlay.getHeight() <= 0 ? .40f : (float) end.topMargin / overlay.getHeight();
                         prefs.edit().putInt("handleSide", handleSide).putFloat("handleFrac", handleFrac).apply();
                         placeHandle();
                         return true;
                     }
-                    return false;
+                    return true;
                 }
             });
             overlay.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> placeHandle());
@@ -194,8 +221,8 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
         void placeHandle() {
             if (overlay.getWidth() <= 0 || overlay.getHeight() <= 0) return;
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) handle.getLayoutParams();
-            int width = handle.getWidth() > 0 ? handle.getWidth() : dp(24);
-            int height = handle.getHeight() > 0 ? handle.getHeight() : dp(60);
+            int width = handle.getWidth() > 0 ? handle.getWidth() : dp(SideHandleView.TOUCH_WIDTH_DP);
+            int height = handle.getHeight() > 0 ? handle.getHeight() : dp(SideHandleView.TOUCH_DP);
             int maxLeft = Math.max(0, overlay.getWidth() - width);
             int maxTop = Math.max(0, overlay.getHeight() - height);
             lp.gravity = Gravity.TOP | Gravity.START;

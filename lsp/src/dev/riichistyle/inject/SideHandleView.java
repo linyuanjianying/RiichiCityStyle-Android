@@ -2,26 +2,69 @@ package dev.riichistyle.inject;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.RectF;
-import android.graphics.Shader;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.view.View;
 
 /**
- * 雀魂助手风格的左右边缘把手：贴着屏幕左/右边缘的竖向半圆拨片，
- * 中间三道握持纹。它只作为打开菜单的开关，不显示任何状态文字。
+ * Edge grip copied from the MajSoul assistant: a slim 16x64dp grip drawn inside
+ * a 48x80dp touch target. The whole touch target is excluded from system edge
+ * gestures, a tap opens the drawer immediately and a plain press-drag moves it
+ * to either edge without any long-press delay.
  */
 final class SideHandleView extends View {
+    static final int WIDTH_DP = 16;
+    static final int VISIBLE_DP = 64;
+    static final int TOUCH_DP = 80;
+    static final int TOUCH_WIDTH_DP = 48;
+
+    /** MajSoul assistant handle palette. */
+    private static final int PANEL_BG = 0xFF302A40;
+    private static final int PANEL_STROKE = 0xFF76654F;
+    private static final int ICON_GOLD = 0xFFF6AD35;
+    private static final int STATE_AMBER = 0xFFE2A93B;
+
+    private final GradientDrawable body;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path chevron = new Path();
     private boolean dockRight;
+    private int stateColor = STATE_AMBER;
 
     SideHandleView(Context context) {
         super(context);
+        body = round(context, 10, PANEL_BG, PANEL_STROKE, 1);
         setClickable(true);
         setFocusable(true);
         setContentDescription("一番街助手");
+        applyGestureExclusion(context);
+    }
+
+    private static int dp(Context context, float value) {
+        float d = context.getResources().getDisplayMetrics().density;
+        return Math.round(value * (d <= 0f ? 1f : d));
+    }
+
+    private static GradientDrawable round(Context context, float radiusDp, int fill,
+                                          int stroke, float strokeDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setCornerRadius(dp(context, radiusDp));
+        d.setColor(fill);
+        if (strokeDp > 0) d.setStroke(Math.max(1, dp(context, strokeDp)), stroke);
+        return d;
+    }
+
+    private void applyGestureExclusion(Context context) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                setSystemGestureExclusionRects(java.util.Collections.singletonList(
+                        new Rect(0, 0, Math.max(1, dp(context, TOUCH_WIDTH_DP)),
+                                Math.max(1, dp(context, TOUCH_DP)))));
+            } catch (RuntimeException ignored) { }
+        }
     }
 
     void setDockRight(boolean value) {
@@ -32,61 +75,67 @@ final class SideHandleView extends View {
 
     boolean dockRight() { return dockRight; }
 
+    void setStateColor(int color) {
+        if (stateColor == color) return;
+        stateColor = color;
+        invalidate();
+    }
+
+    int stateColor() { return stateColor; }
+
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        setMeasuredDimension(resolveSize(dp(getContext(), TOUCH_WIDTH_DP), widthSpec),
+                resolveSize(dp(getContext(), TOUCH_DP), heightSpec));
+    }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                setSystemGestureExclusionRects(java.util.Collections.singletonList(
+                        new Rect(0, 0, Math.max(1, w), Math.max(1, h))));
+            } catch (RuntimeException ignored) { }
+        }
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        float w = getWidth(), h = getHeight();
-        if (w <= 0f || h <= 0f) return;
-        float dense = getResources().getDisplayMetrics().density;
-        float r = Math.min(w * 0.92f, h * 0.30f);
-        Path body = new Path();
-        if (dockRight) {
-            body.moveTo(w, 0f);
-            body.lineTo(r, 0f);
-            body.quadTo(0f, 0f, 0f, r);
-            body.lineTo(0f, h - r);
-            body.quadTo(0f, h, r, h);
-            body.lineTo(w, h);
-        } else {
-            body.moveTo(0f, 0f);
-            body.lineTo(w - r, 0f);
-            body.quadTo(w, 0f, w, r);
-            body.lineTo(w, h - r);
-            body.quadTo(w, h, w - r, h);
-            body.lineTo(0f, h);
-        }
-        body.close();
+        int width = getWidth(), height = getHeight();
+        if (width <= 0 || height <= 0) return;
+        Context context = getContext();
+        int gripWidth = Math.min(width, dp(context, WIDTH_DP));
+        int gripHeight = Math.min(height, dp(context, VISIBLE_DP));
+        int top = (height - gripHeight) / 2;
+        int x = dockRight ? width - gripWidth : 0;
+        int hidden = dp(context, 12);
+        body.setBounds(dockRight ? x : -hidden, top,
+                dockRight ? width + hidden : gripWidth, top + gripHeight);
+        body.draw(canvas);
 
-        // soft drop shadow on the inner side
+        float cx = x + gripWidth / 2f;
+        float cy = top + gripHeight / 2f;
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(null);
-        paint.setColor(0x40071322);
-        canvas.save();
-        canvas.translate(dockRight ? -dense : dense, dense * 1.2f);
-        canvas.drawPath(body, paint);
-        canvas.restore();
+        paint.setColor(stateColor);
+        canvas.drawCircle(cx, cy - dp(context, 12), dp(context, 3), paint);
 
-        paint.setShader(new LinearGradient(dockRight ? w : 0f, 0f, dockRight ? 0f : w, 0f,
-                0xFF263850, 0xFF182437, Shader.TileMode.CLAMP));
-        canvas.drawPath(body, paint);
-        paint.setShader(null);
-
+        float half = dp(context, 4);
+        float direction = dockRight ? -1f : 1f;
+        float y = cy + dp(context, 9);
+        chevron.reset();
+        chevron.moveTo(cx - direction * half / 2f, y - half);
+        chevron.lineTo(cx + direction * half / 2f, y);
+        chevron.lineTo(cx - direction * half / 2f, y + half);
         paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(Math.max(1f, dense));
-        paint.setColor(0xFFB99660);
-        canvas.drawPath(body, paint);
+        paint.setStrokeWidth(dp(context, 1.8f));
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+        paint.setColor(ICON_GOLD);
+        canvas.drawPath(chevron, paint);
+    }
 
-        // three grip bars, 雀魂 style handle ribs
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFFE8BF79);
-        float barW = Math.max(dense * 1.5f, w * 0.30f);
-        float barH = Math.max(1.5f, dense * 1.9f);
-        float gap = h * 0.105f;
-        float centerX = dockRight ? w * 0.56f : w * 0.44f;
-        float cy = h * 0.5f;
-        for (int i = -1; i <= 1; i++) {
-            float top = cy + i * gap - barH * 0.5f;
-            canvas.drawRoundRect(new RectF(centerX - barW * 0.5f, top, centerX + barW * 0.5f, top + barH),
-                    barH * 0.5f, barH * 0.5f, paint);
-        }
+    @Override public void setPressed(boolean pressed) {
+        super.setPressed(pressed);
+        setAlpha(pressed ? .7f : 1f);
     }
 }
