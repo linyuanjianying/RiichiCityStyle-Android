@@ -1,6 +1,6 @@
-# 一番街助手 0.1.3-lsp.31
+# 一番街助手 0.1.3-lsp.32
 
-模块包名 `dev.riichistyle.inject`，版本码 31。支持 Android 8.0 及以上 ARM64，作用域为 `com.riichicity.happywoods`。
+模块包名 `dev.riichistyle.inject`，版本码 32。支持 Android 8.0 及以上 ARM64，作用域为 `com.riichicity.happywoods`。
 
 ## 游戏内助手
 
@@ -52,6 +52,7 @@ Java 侧负责模型决策、延迟、随机性和超时；游戏进程内的 Lu
 - **大厅弹窗**：段位升级、休闲段位升级调用其自身的确认方法；Reward/Prompt/CommonConfirm/NormalTip 上查找文字为确定、确认、好的、继续、关闭、领取等的按钮后触发。
 - **大厅再开**：回到大厅后读取游戏 `Lobby:GetStageClassifies()` 的实时场次列表，按选项匹配到对应 `playerCount / stageType / round` 的场次，若未锁定则优先通过匹配界面的 `InnerOnClickMathItem` 走游戏自己的校验，失败时回退 `Lobby:startStage`。若匹配界面尚未出现或没有场次数据，会节流请求 `readStageClassifies(true)` 后重试；正在匹配时保持等待，不会重复开始。
 - **仅本人普通对局**：自动下一局在 `EProceStateType.Hall` 与 `EProceStateType.NormalRoom` 之外（登录、回放、特殊玩法等）不会动作；不会修改服务器通信，也不绕过游戏的货币、段位与信誉校验（余额、段位、验证弹窗等失败会让本次匹配停在状态说明里）。开启后会一直生效，直到在面板里关闭。
+- **后台切换**：切到其它应用再返回时保留游戏内会话与 LiveTable 实时牌局状态，不再重建空会话导致推荐与无人值守丢失；只有游戏 Activity 真正销毁时才释放会话。
 
 ## 出牌提示（牌头徽章）
 

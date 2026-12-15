@@ -226,6 +226,11 @@ final class LiveTable implements LiveSocket.Sink {
         if (direction != DIR_IN) return;
         String cmd = obj.optString("cmd", "");
         if (cmd.isEmpty()) return;
+        if (live == null && "正在连接实时牌局数据".equals(snapshot.status)) {
+            // Frames are arriving but no enter-room/game-start event has been seen
+            // since the observer attached; surface the command for diagnosis.
+            snapshot = idle("已收到牌局数据 · " + cmd + " · 等待开局");
+        }
         JSONObject data = obj.optJSONObject("data");
         if (cmd.equals("cmd_enter_room")) {
             String id = obj.isNull("room_id") ? null : obj.opt("room_id").toString();

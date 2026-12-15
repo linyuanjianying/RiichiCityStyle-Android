@@ -35,11 +35,18 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
     TableWindow(String apk) { this.apk = apk; }
     public void onActivityCreated(Activity a, Bundle b) {}
     public void onActivityStarted(Activity a) {}
-    public void onActivityStopped(Activity a) { onActivityPaused(a); }
-    public void onActivityDestroyed(Activity a) { onActivityPaused(a); }
+    public void onActivityStopped(Activity a) {}
+    public void onActivityDestroyed(Activity a) {
+        if (active != null && active.host == a) closeActive();
+    }
     public void onActivitySaveInstanceState(Activity a, Bundle b) {}
     public void onActivityResumed(Activity a) {
         if (!GAME.equals(a.getClass().getName()) || !ModuleEntry.TARGET_PACKAGE.equals(a.getPackageName())) return;
+        // Returning from background or a system picker must keep the live
+        // WebSocket observer and its current game state instead of creating an
+        // empty session that can never receive cmd_enter_room/cmd_game_start again.
+        Session current = active;
+        if (current != null && current.host == a && !current.closed) return;
         closeActive();
         if (a.isFinishing() || a.isDestroyed()) return;
         try {
@@ -62,7 +69,8 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
         }
     }
     public void onActivityPaused(Activity a) {
-        if (active != null && active.host == a) closeActive();
+        // Keep the session (and its LiveTable state) when the game is in the
+        // background; it is released on activity destruction.
     }
 
     static final class Session {

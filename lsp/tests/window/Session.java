@@ -6,6 +6,7 @@ import com.happywoods.riichicity.GameMainActivity;
 // Override only the UI session in a host-only classpath. The lifecycle callback is production bytecode.
 final class TableWindow$Session {
     final Activity host;
+    boolean closed;
     private final GameMainActivity state;
     TableWindow$Session(Activity host, String apk) {
         this.host = host;
