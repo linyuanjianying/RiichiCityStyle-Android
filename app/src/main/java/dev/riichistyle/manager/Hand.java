@@ -5,6 +5,35 @@ import java.util.*;
 /** Tile efficiency, with public tiles counted once even after a call. */
 final class Hand {
     static final String SUITS="mpsz";
+    static int tileId(String face) {
+        if (face == null || face.length() != 2) return -1;
+        int rank = face.charAt(0) - '0';
+        int suit = Hand.SUITS.indexOf(face.charAt(1));
+        if (suit < 0 || rank < 0 || rank > 9 || (suit == 3 && (rank == 0 || rank > 7))) return -1;
+        return suit * 9 + (rank == 0 ? 4 : rank - 1);
+    }
+
+    static final String[] HONORS={"东风","南风","西风","北风","白板","发财","红中"};
+    /** Display a single observed face, preserving a red five. Unknown faces have no label. */
+    static String tileName(String face) {
+        int tile = tileId(face);
+        if (tile < 0) return "";
+        if (tile >= 27) return HONORS[tile-27];
+        return (face.charAt(0) == '0' ? "赤" : "") + "一二三四五六七八九".charAt(tile % 9)
+                + "万筒条".charAt(tile / 9);
+    }
+
+    static String[] expand(String compact){
+        List<String> result=new ArrayList<>();
+        int start=0;
+        for(int i=0;i<compact.length();i++){
+            char suit=compact.charAt(i);
+            if(Hand.SUITS.indexOf(suit)<0)continue;
+            for(int j=start;j<i;j++)result.add(""+compact.charAt(j)+suit);
+            start=i+1;
+        }
+        return result.toArray(new String[0]);
+    }
     final int players,drawn,open,shanten;
     final int[] tiles=new int[34],red=new int[34],visible=new int[34],dora=new int[34];
     final List<Choice> choices=new ArrayList<>();

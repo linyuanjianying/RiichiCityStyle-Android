@@ -94,15 +94,6 @@ public final class TablePolicy {
         return net;
     }
 
-    private static int tileId(String face) {
-        if (face == null || face.length() != 2) return -1;
-        int rank = face.charAt(0) - '0';
-        int suit = Hand.SUITS.indexOf(face.charAt(1));
-        if (suit < 0 || rank < 0 || rank > 9 || (suit == 3 && (rank == 0 || rank > 7))) return -1;
-        return suit * 9 + (rank == 0 ? 4 : rank - 1);
-    }
-
-    private static final String[] HONORS={"东风","南风","西风","北风","白板","发财","红中"};
     public static String names(String[] faces){
         StringBuilder out=new StringBuilder();
         for(String f:faces){
@@ -114,7 +105,7 @@ public final class TablePolicy {
     static String inputFace(String token){
         if(!tileName(token).isEmpty() || token.equals("-"))return token;
         if(token.equals("？") || token.equals("?"))return "-";
-        for(int i=0;i<HONORS.length;i++)if(HONORS[i].equals(token) || token.equals(""+"东南西北白发中".charAt(i)))return (i+1)+"z";
+        for(int i=0;i<Hand.HONORS.length;i++)if(Hand.HONORS[i].equals(token) || token.equals(""+"东南西北白发中".charAt(i)))return (i+1)+"z";
         String text=token.replace('索','条');
         boolean red=text.startsWith("赤");
         if(red)text=text.substring(1);
@@ -123,21 +114,14 @@ public final class TablePolicy {
         if(rank==0 || suit<0 || (red && rank!=5))return "";
         return ""+(red?0:rank)+"mps".charAt(suit);
     }
-    /** Display a single observed face, preserving a red five. Unknown faces have no label. */
-    public static String tileName(String face) {
-        int tile = tileId(face);
-        if (tile < 0) return "";
-        if (tile >= 27) return HONORS[tile-27];
-        return (face.charAt(0) == '0' ? "赤" : "") + "一二三四五六七八九".charAt(tile % 9)
-                + "万筒条".charAt(tile / 9);
-    }
+    public static String tileName(String face) { return Hand.tileName(face); }
 
     /** Invalid or complete hand: -1. Loading and inference errors propagate; never guess a discard. */
     public int choose(int players, String[] faces) throws Exception {
         if ((players != 3 && players != 4) || faces == null || faces.length != 14) return reject("人数或手牌张数无效");
         int last = -1;
         for (int i = 0; i < faces.length; i++) {
-            int tile = tileId(faces[i]);
+            int tile = Hand.tileId(faces[i]);
             if(tile<0)return reject("第 "+(i+1)+" 张牌值无效");
             if(i<13 && tile<last)return reject("第 "+(i+1)+" 张与自动理牌顺序不符");
             last = tile;
@@ -180,7 +164,7 @@ public final class TablePolicy {
     static int discardIndex(String[] faces, int best) {
         int red = -1;
         for (int i = faces.length - 1; i >= 0; i--) {
-            if (tileId(faces[i]) != best) continue;
+            if (Hand.tileId(faces[i]) != best) continue;
             if (faces[i].charAt(0) != '0') return i;
             red = i;
         }

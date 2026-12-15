@@ -411,9 +411,9 @@ public final class CityRecord {
         }
         private static String names(String compact){
             StringBuilder text=new StringBuilder();
-            for(String face:RecordView.expand(compact)){
+            for(String face:Hand.expand(compact)){
                 if(text.length()>0)text.append(' ');
-                text.append(TablePolicy.tileName(face));
+                text.append(Hand.tileName(face));
             }
             return text.toString();
         }
@@ -423,7 +423,7 @@ public final class CityRecord {
             StringBuilder text=new StringBuilder().append(s.players).append(" 麻 · ").append(winds.charAt(s.wind))
                 .append(s.kyoku).append("局 · ").append(s.honba).append("本场 · 自风").append(winds.charAt(s.seatWind));
             if(s.missingDraw)return text+"\n本人摸牌值尚未写入，等待补全";
-            int n=RecordView.expand(s.hand).length+(s.draw.isEmpty()?0:1);
+            int n=Hand.expand(s.hand).length+(s.draw.isEmpty()?0:1);
             text.append("\n\n手牌 ").append(n).append(" 张").append(s.riichi?" · 已立直":"").append("\n").append(names(s.hand));
             if(!s.draw.isEmpty())text.append("\n摸牌  ").append(names(s.draw));
             else if(s.combined)text.append("\n庄家起手合发，摸牌位置未知");
@@ -436,7 +436,7 @@ public final class CityRecord {
                 for(int j=0;j<(group.kan?4:3);j++){
                     int t=group.tile+(group.sequence?j:0),rank=t%9+1;
                     if(rank==5 && t<27 && reds>0){rank=0;reds--;}
-                    text.append(TablePolicy.tileName(""+rank+"mpsz".charAt(t/9))).append(' ');
+                    text.append(Hand.tileName(""+rank+"mpsz".charAt(t/9))).append(' ');
                 }
             }
             return text.toString();

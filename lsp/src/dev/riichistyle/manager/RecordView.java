@@ -13,17 +13,7 @@ public final class RecordView {
         policy=new TablePolicy(apk);
     }
     public int size(){return frames.size();}
-    public static String[] expand(String compact){
-        List<String> result=new ArrayList<>();
-        int start=0;
-        for(int i=0;i<compact.length();i++){
-            char suit=compact.charAt(i);
-            if(Hand.SUITS.indexOf(suit)<0)continue;
-            for(int j=start;j<i;j++)result.add(""+compact.charAt(j)+suit);
-            start=i+1;
-        }
-        return result.toArray(new String[0]);
-    }
+    public static String[] expand(String compact){return Hand.expand(compact);}
     public String page(int index){
         Replay r=frames.get(index);
         String[] faces=expand(r.hand);
