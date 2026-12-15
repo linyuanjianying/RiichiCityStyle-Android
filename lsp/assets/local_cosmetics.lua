@@ -624,8 +624,16 @@ local function extraMyUid()
     return nil
 end
 
+local function extraPresetName(slot, count)
+    if count == 3 then
+        if slot == 1 then return EXTRA_PRESET[1] end
+        if slot == 3 then return EXTRA_PRESET[2] end
+        return nil
+    end
+    return EXTRA_PRESET[slot]
+end
+
 local function extraLabel(uid, identity)
-    if type(identity) == 'number' and identity ~= 0 then return nil end
     if uid == nil then return nil end
     local id = tostring(uid)
     if id == '' then return nil end
@@ -637,12 +645,205 @@ local function extraLabel(uid, identity)
     if Extras.mode == 'normal' then return nil end
     local slot = Extras.slots[id]
     if not slot then return nil end
-    local label = Extras.mode == 'preset' and EXTRA_PRESET[slot] or Extras.names[slot]
+    local label
+    if Extras.mode == 'preset' then
+        label = extraPresetName(slot, Extras.count or 4)
+    else
+        label = Extras.names[slot]
+    end
     if type(label) == 'string' and label ~= '' then return label end
     return nil
 end
 
-local function extraInstallHooks()
+local function extraRoomSeat(view, pd)
+    if type(pd) ~= 'table' or type(pd.user) ~= 'table' then return nil end
+    local me = type(view) == 'table' and view.my_user_id or nil
+    if me == nil then me = extraMyUid() end
+    local uid = pd.user.user_id
+    if me ~= nil and uid ~= nil and tostring(uid) == tostring(me) then return 0 end
+    local data = type(view) == 'table' and (view.enter_room_data or view.room_data) or nil
+    local n = data and data.options and tonumber(data.options.player_count) or nil
+    if not n and data and type(data.players) == 'table' then n = #data.players end
+    if n ~= 3 and n ~= 4 then return nil end
+    local myPos = nil
+    if type(view) == 'table' and view.look_chair_id ~= nil then
+        myPos = tonumber(view.look_chair_id)
+        if myPos ~= nil then myPos = myPos - 1 end
+    end
+    if myPos == nil and data and type(data.players) == 'table' and me ~= nil then
+        for _, p in ipairs(data.players) do
+            if type(p) == 'table' and type(p.user) == 'table'
+                    and p.user.user_id ~= nil and tostring(p.user.user_id) == tostring(me) then
+                myPos = tonumber(p.position_at or p.position)
+                break
+            end
+        end
+    end
+    local pos = tonumber(pd.position_at or pd.position)
+    if myPos == nil or pos == nil then return nil end
+    local rel = (pos - myPos) % n
+    if rel < 0 then rel = rel + n end
+    if rel == 0 then return 0 end
+    if n == 4 then
+        if rel == 1 then return 3 end
+        if rel == 2 then return 2 end
+        if rel == 3 then return 1 end
+    else
+        if rel == 1 then return 3 end
+        if rel == 2 then return 1 end
+    end
+    return nil
+end
+
+local function extraRoomOverride(view, pd)
+    local slot = extraRoomSeat(view, pd)
+    if slot == 0 then
+        if Extras.selfName ~= '' then return Extras.selfName end
+        return nil
+    end
+    if not slot or Extras.mode == 'normal' then return nil end
+    local label
+    if Extras.mode == 'preset' then
+        local data = type(view) == 'table' and (view.enter_room_data or view.room_data) or nil
+        local n = data and data.options and tonumber(data.options.player_count) or nil
+        if not n and data and type(data.players) == 'table' then n = #data.players end
+        label = extraPresetName(slot, n or Extras.count or 4)
+    else
+        label = Extras.names[slot]
+    end
+    if type(label) == 'string' and label ~= '' then return label end
+    return nil
+end
+
+local function extraPatchClass(cls)
+    if type(cls) ~= 'table' then return false end
+    local existing = rawget(cls, 'GetPlayerNickName')
+    if type(existing) ~= 'function' then
+        local okGet, inherited = pcall(function() return cls.GetPlayerNickName end)
+        if okGet and type(inherited) == 'function' then existing = inherited end
+    end
+    if type(existing) ~= 'function' then return false end
+    Extras.patched = Extras.patched or {}
+    if Extras.patched[cls] then return true end
+    Extras.patched[cls] = true
+    cls.GetPlayerNickName = function(self, player_data)
+        local okOver, over = pcall(extraRoomOverride, self, player_data)
+        if okOver and type(over) == 'string' and over ~= '' then return over end
+        local okCall, res = pcall(existing, self, player_data)
+        if okCall then return res end
+        return ''
+    end
+    return true
+end
+
+local function extraFindRoomClass()
+    if Extras.roomClass and type(Extras.roomClass.GetPlayerNickName) == 'function' then
+        return Extras.roomClass
+    end
+    local now = os.time()
+    if Extras.classScanAt and now - Extras.classScanAt < 5 then
+        return Extras.roomClass
+    end
+    Extras.classScanAt = now
+    Extras.candidates = {}
+    local loaded = package and package.loaded
+    if type(loaded) == 'table' then
+        for _, v in pairs(loaded) do
+            if type(v) == 'table' and type(v.GetPlayerNickName) == 'function' then
+                Extras.candidates[#Extras.candidates + 1] = v
+                if type(v.UpdateRoomData) == 'function' then
+                    Extras.roomClass = v
+                    return v
+                end
+            end
+        end
+    end
+    for _, name in ipairs({'UIView/Room/Common/RoomPlayerInfoView',
+            'UIView/Room/Common/RoomPlayerInfo'}) do
+        local ok, v = pcall(require, name)
+        if ok and type(v) == 'table' and type(v.GetPlayerNickName) == 'function' then
+            Extras.candidates[#Extras.candidates + 1] = v
+            if type(v.UpdateRoomData) == 'function' then
+                Extras.roomClass = v
+                return v
+            end
+        end
+    end
+    return Extras.roomClass
+end
+
+local function extraPatchChild(child)
+    if Extras.patchedChild == child then return true end
+    local okMt, mt = pcall(getmetatable, child)
+    if okMt and type(mt) == 'table' then
+        local cls = mt.__index
+        if type(cls) == 'table' and extraPatchClass(cls) then
+            Extras.patchedChild = child
+            return true
+        end
+    end
+    if extraPatchClass(child) then
+        Extras.patchedChild = child
+        return true
+    end
+    return false
+end
+
+local function extraFindChild(view)
+    if type(view) ~= 'table' then return nil end
+    local function isChild(t)
+        return type(t) == 'table' and t ~= view
+                and type(t.UpdateRoomData) == 'function'
+                and type(t.GetPlayerNickName) == 'function'
+    end
+    for key, v in pairs(view) do
+        if type(v) == 'table' then
+            if isChild(v) then return v end
+            local name = string.lower(tostring(key))
+            if string.find(name, 'child', 1, true) or string.find(name, 'view', 1, true)
+                    or string.find(name, 'sub', 1, true) or string.find(name, 'player', 1, true)
+                    or string.find(name, 'common', 1, true) then
+                for _, w in pairs(v) do
+                    if isChild(w) then return w end
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local extraInstallHooks
+local function extraEnsureRoom()
+    if not extraInstallHooks() then return nil end
+    local cls = extraFindRoomClass()
+    if cls then extraPatchClass(cls) end
+    if Extras.candidates then
+        for _, candidate in ipairs(Extras.candidates) do extraPatchClass(candidate) end
+    end
+    local view = nil
+    if UIHelper and UIViewDef and type(UIHelper.FindView) == 'function' then
+        pcall(function() view = UIHelper.FindView(UIViewDef.Room) end)
+    end
+    if type(view) ~= 'table' then return nil end
+    if Extras.roomView ~= view then
+        Extras.roomView = view
+        Extras.roomChild = nil
+        Extras.patchedChild = nil
+    end
+    if Extras.roomChild and Extras.patchedChild == Extras.roomChild then
+        return Extras.roomChild
+    end
+    local child = extraFindChild(view)
+    if not child then return nil end
+    Extras.roomChild = child
+    extraPatchChild(child)
+    if Extras.mode ~= 'normal' or Extras.selfName ~= '' then
+        pcall(function() child:UpdateRoomData() end)
+    end
+    return child
+end
+
+extraInstallHooks = function()
     if Extras.hooked then return true end
     local ok, helper = pcall(function() return CommonHelper end)
     if not ok or type(helper) ~= 'table' or type(helper.GetPlayerNickName) ~= 'function' then return false end
@@ -695,6 +896,7 @@ local function extraUpdateSlots()
     end
     local n = #list
     if (n ~= 3 and n ~= 4) or myPos == nil then return end
+    Extras.count = n
     local slots = {}
     for _, item in ipairs(list) do
         if item.id ~= me then
@@ -706,7 +908,7 @@ local function extraUpdateSlots()
                 elseif rel == 2 then slot = 2
                 elseif rel == 3 then slot = 1 end
             else
-                if rel == 1 then slot = 2
+                if rel == 1 then slot = 3
                 elseif rel == 2 then slot = 1 end
             end
             if slot then slots[item.id] = slot end
@@ -718,35 +920,17 @@ end
 local function extraRefreshViews()
     if not extraInstallHooks() then return end
     pcall(extraUpdateSlots)
-    local view = nil
-    if UIHelper and UIViewDef and type(UIHelper.FindView) == 'function' then
-        pcall(function() view = UIHelper.FindView(UIViewDef.Room) end)
-    end
-    if type(view) ~= 'table' then return end
-    pcall(function()
-        if type(view.UpdateLanguage) == 'function' then view:UpdateLanguage() end
-    end)
-    local function scan(t, depth, seen)
-        if type(t) ~= 'table' or depth < 0 or seen[t] then return nil end
-        seen[t] = true
-        if t ~= view and type(t.UpdateRoomData) == 'function' then return t end
-        if depth == 0 then return nil end
-        local n = 0
-        for _, v in pairs(t) do
-            n = n + 1
-            if n > 200 then break end
-            if type(v) == 'table' and v ~= t then
-                local found = scan(v, depth - 1, seen)
-                if found then return found end
-            end
-        end
-        return nil
-    end
-    local child = scan(view, 2, {})
+    local child = extraEnsureRoom()
     if child then
         pcall(function() child:UpdateRoomData() end)
         pcall(function()
             if type(child.UpdateLanguage) == 'function' then child:UpdateLanguage() end
+        end)
+    end
+    local view = Extras.roomView
+    if type(view) == 'table' then
+        pcall(function()
+            if type(view.UpdateLanguage) == 'function' then view:UpdateLanguage() end
         end)
     end
 end
@@ -1313,6 +1497,7 @@ local function autoTick()
         Extras.readAt = now
         pcall(extraRead)
         if not Extras.hooked then pcall(extraInstallHooks) end
+        pcall(extraEnsureRoom)
     end
     if not Auto.lastCoordAt or now - Auto.lastCoordAt >= 0.15 then
         Auto.lastCoordAt = now

@@ -89,11 +89,11 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
         final RunLog log;
         Dialog dialog;
         boolean closed, busy;
-        int epoch, players, minutes, low, high, randomLevel;
+        int epoch, players, low, high, randomLevel;
         boolean hintsOn;
         int handleSide;
         float handleFrac;
-        long deadline, seenGeneration = -1, handledTipRevision = -1;
+        long seenGeneration = -1, handledTipRevision = -1;
         final Unattended auto;
         final File nextFile, nextStatusFile;
         final File extrasFile, stateFile;
@@ -101,7 +101,8 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
         int nextPlayers = 4, nextStage = 1, nextRound = 1;
         final TileHintOverlay hints;
         final ScoreHud scoreHudView;
-        boolean scoreHud = true, hideHandle;
+        int scoreHudMode = 1;
+        boolean hideHandle;
         String selfName = "", opponentMode = "normal";
         final String[] opponentNames = new String[]{"", "", ""};
         int exitHours, exitMinutes;
@@ -132,7 +133,6 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             prefs = host.getSharedPreferences("riichistyle.table.v1", Context.MODE_PRIVATE);
             log = new RunLog(prefs.getString("diag15", ""), prefs.getString("stop15", ""));
             players = prefs.getInt("players", 0);
-            minutes = Math.max(0, Math.min(720, prefs.getInt("minutes", 30)));
             low = Math.min(50, Math.max(0, prefs.getInt("low", 20)));
             high = Math.min(50, Math.max(low, prefs.getInt("high", 50)));
             randomLevel = Math.max(0, Math.min(10, prefs.getInt("random", 0)));
@@ -148,7 +148,11 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             nextRound = prefs.getInt("nextRound", 1) == 2 ? 2 : 1;
             extrasFile = new File(filesDir, "riichi_auto_extras.json");
             stateFile = new File(filesDir, "riichi_auto_state.json");
-            scoreHud = prefs.getBoolean("scoreHud", true);
+            if (prefs.contains("scoreHudMode")) {
+                scoreHudMode = Math.max(0, Math.min(2, prefs.getInt("scoreHudMode", 1)));
+            } else {
+                scoreHudMode = prefs.getBoolean("scoreHud", true) ? 1 : 2;
+            }
             hideHandle = prefs.getBoolean("hideHandle", false);
             selfName = sanitizeName(prefs.getString("selfName", ""));
             int mode = prefs.getInt("opponentMode", 0);
@@ -361,13 +365,14 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             refreshHints(live.snapshot());
         }
 
-        void setScoreHud(boolean on) {
-            if (scoreHud == on) return;
-            scoreHud = on;
-            prefs.edit().putBoolean("scoreHud", on).apply();
+        void setScoreHudMode(int mode) {
+            mode = Math.max(0, Math.min(2, mode));
+            if (scoreHudMode == mode) return;
+            scoreHudMode = mode;
+            prefs.edit().putInt("scoreHudMode", mode).putBoolean("scoreHud", mode != 2).apply();
             scoreHudSig = "";
-            if (!on) scoreHudView.hide();
-            last = on ? "推荐番点已开启" : "推荐番点已关闭";
+            scoreHudView.hide();
+            last = mode == 0 ? "推荐番点 · 持续显示" : mode == 1 ? "推荐番点 · 轮到我时显示" : "推荐番点已关闭";
             refreshHints(live.snapshot());
         }
 
@@ -585,8 +590,7 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
         void record(String text) { log.event(text); saveLog(); }
         void beginLog(String name) {
             log.begin(name, SystemClock.elapsedRealtime(),
-                    tableLabel() + " · 自动识别牌桌 · 系统版本 " + Build.VERSION.SDK_INT
-                    + (auto.enabled() ? " · " + (minutes == 0 ? "不限时" : minutes + " 分钟") : ""));
+                    tableLabel() + " · 自动识别牌桌 · 系统版本 " + Build.VERSION.SDK_INT);
             saveLog();
         }
         void endLog(String reason) {
@@ -628,7 +632,6 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             if (on) {
                 auto.delayMin = low; auto.delayMax = high; auto.randomLevel = randomLevel;
                 auto.start();
-                deadline = minutes == 0 ? 0 : SystemClock.elapsedRealtime() + minutes * 60000L;
                 handledTipRevision = -1; adviceKey = "";
                 attempt = "本次尚未操作";
                 if (!log.active()) beginLog("无人值守");
@@ -642,7 +645,7 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
 
         void stopAuto(String why) {
             if (auto.enabled()) auto.stop(why);
-            deadline = 0; deciding = false; handledTipRevision = -1; adviceKey = "";
+            deciding = false; handledTipRevision = -1; adviceKey = "";
             currentHints = Collections.emptyList(); currentActionHints = Collections.emptyList();
             hintContext = ""; hints.hide();
             if (!hintsOn) endLog(why);
@@ -656,10 +659,12 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             endLog(why);
             hintsOn = false;
             if (auto.enabled()) auto.stop("已停止 · " + why);
-            deadline = 0; epoch++; adviceKey = ""; deciding = false; handledTipRevision = -1;
+            epoch++; adviceKey = ""; deciding = false; handledTipRevision = -1;
             currentHints = Collections.emptyList(); currentActionHints = Collections.emptyList();
             hintContext = "";
             hints.hide();
+            scoreHudView.hide();
+            scoreHudSig = "";
             last = why;
         }
 
@@ -669,12 +674,6 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             long now = SystemClock.elapsedRealtime();
             tickTimedExit();
             if (exiting) return;
-            if (auto.enabled() && deadline != 0 && now >= deadline) {
-                stopAuto("计时结束");
-                last = "无人值守已停止 · 计时结束";
-                tell(last);
-                return;
-            }
             Snapshot snap = live.snapshot();
             if (snap.generation != seenGeneration) {
                 seenGeneration = snap.generation;
@@ -703,30 +702,35 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             currentActionHints = Collections.emptyList();
             hintContext = "";
             hints.hide();
-            scoreHudView.hide();
-            scoreHudSig = "";
+            if (scoreHudMode != 0 || !hintsVisible()) {
+                scoreHudView.hide();
+                scoreHudSig = "";
+            }
         }
 
         void refreshHints(Snapshot snap) {
             boolean show = hintsVisible() && snap != null
                     && !(currentHints.isEmpty() && currentActionHints.isEmpty())
                     && hintContext.equals(contextKey(snap));
-            if (!show) {
-                hints.hide();
-                scoreHudView.hide();
-                scoreHudSig = "";
-                return;
-            }
-            hints.update(currentHints, currentActionHints);
+            if (show) hints.update(currentHints, currentActionHints);
+            else hints.hide();
             updateScoreHud(snap);
         }
 
         void updateScoreHud(Snapshot snap) {
-            if (!scoreHud || snap == null || snap.frame == null || currentHints.isEmpty()
-                    || !snap.myAction || snap.tip == null || !"current".equals(snap.tip.kind)
-                    || snap.riichi) {
+            if (scoreHudMode == 2 || snap == null || !hintsVisible()) {
                 scoreHudView.hide();
                 scoreHudSig = "";
+                return;
+            }
+            boolean actionable = snap.frame != null && !currentHints.isEmpty()
+                    && snap.myAction && snap.tip != null
+                    && "current".equals(snap.tip.kind) && !snap.riichi;
+            if (!actionable) {
+                if (scoreHudMode == 1 || scoreHudSig.isEmpty()) {
+                    scoreHudView.hide();
+                    scoreHudSig = "";
+                }
                 return;
             }
             StringBuilder key = new StringBuilder(contextKey(snap));

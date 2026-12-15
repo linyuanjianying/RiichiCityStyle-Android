@@ -19,7 +19,6 @@ final class TablePanel {
     private static final int TOP=0xff19263a, BOTTOM=0xff101c2e, CARD=0xff202e43,
         EDGE=0xff35435a, TRACK=0xff141d2e, GOLD=0xffe8bf79, WHITE=0xfff5f7fc,
         MUTED=0xffb8c3d5, INK=0xff172236, SOFT=0xff33415a;
-    private static final int[] TIMES={0,5,15,30,60,120};
     private final Session s;
     private final Activity a;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -339,8 +338,6 @@ final class TablePanel {
 
     private void settings() {
         LinearLayout timing = card();
-        add(timing, label("无人值守定时停止", 14, WHITE, true), 0, false);
-        add(timing, label(duration(), 13, GOLD, true), 4, false);
         LinearLayout line = group(true);
         add(timing, line, 6, false);
         add(line, label("操作延迟", 14, WHITE, true), 0, true);
@@ -398,22 +395,7 @@ final class TablePanel {
                 randomValue.setText(value + " 级");
             }
         });
-        add(body, control("定时停止  ·  " + duration(), false, () -> {
-            body.removeAllViews(); scroll.scrollTo(0, 0);
-            for (int i = 0; i < TIMES.length; i += 2) {
-                LinearLayout row = group(true);
-                add(body, row, 8, false);
-                for (int j = i; j < i + 2; j++) {
-                    final int value = TIMES[j];
-                    add(row, control(value == 0 ? "不限时" : value + " 分钟", value == s.minutes, () -> {
-                        s.minutes = value;
-                        s.prefs.edit().putInt("minutes", value).apply();
-                        show(2);
-                    }), j == i ? 0 : 10, true);
-                }
-            }
-        }), 8, false);
-        add(body, label("延迟、随机性和定时用于无人值守。关闭开关或离开游戏即停止。", 12, MUTED, false), 10, false);
+        add(body, label("延迟和随机性用于无人值守。关闭开关或离开游戏即停止。", 12, MUTED, false), 10, false);
     }
     private interface SaveText { void save(String value); }
 
@@ -443,11 +425,14 @@ final class TablePanel {
     }
 
     private void more() {
-        toggleCard("推荐番点", "牌桌显示推荐切牌概率与听牌番点",
-                new Flag() {
-                    public boolean on() { return s.scoreHud; }
-                    public void set(boolean on) { s.setScoreHud(on); }
+        LinearLayout hud = card();
+        add(hud, label("推荐番点", 14, WHITE, true), 0, false);
+        segments(hud, new String[]{"持续显示", "轮到我时", "关闭"}, s.scoreHudMode, false,
+                new Pick() {
+                    public void set(int index) { s.setScoreHudMode(index); }
                 });
+        add(hud, label("持续显示：对手回合也保留上一次建议；轮到我时：仅在本人可操作时显示；关闭：不显示推荐番点浮层。",
+                11, MUTED, false), 5, false);
         toggleCard("隐藏把手", "只隐藏图案，原位置仍可点击打开与拖动",
                 new Flag() {
                     public boolean on() { return s.hideHandle; }
@@ -465,7 +450,7 @@ final class TablePanel {
                 });
         String modeNote;
         if ("preset".equals(s.opponentMode)) {
-            modeNote = "左家 领头的羊 · 对家 镇山的虎 · 右家 远见的鹰\n三麻只用左家与右家两格；仅本地显示，不修改通信。";
+            modeNote = "左家 领头的羊 · 对家 镇山的虎 · 右家 远见的鹰\n三麻使用左家与右家两格（预设依次用前两个名称）；仅本地显示，不修改通信。";
         } else if ("custom".equals(s.opponentMode)) {
             modeNote = "点击座位编辑昵称，留空则保留服务器原名。三麻只用左家与右家两格。";
         } else {
@@ -559,5 +544,4 @@ final class TablePanel {
         }
     }
 
-    private String duration() { return s.minutes == 0 ? "不限时" : s.minutes + " 分钟"; }
 }

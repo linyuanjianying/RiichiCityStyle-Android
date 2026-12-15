@@ -340,9 +340,12 @@ A.autoTick()
 assert(CommonHelper.GetPlayerNickName(0, 77, 'Orig', 0, 0) == 'MeName', 'self display name')
 A.extras.slots['88'] = 1
 assert(CommonHelper.GetPlayerNickName(0, 88, 'Opp', 0, 0) == '领头的羊', 'preset opponent name')
+A.extras.count = 3
+A.extras.slots['89'] = 3
+assert(CommonHelper.GetPlayerNickName(0, 89, 'Opp', 0, 1) == '镇山的虎', 'CPU/3p preset opponent name')
 UnityEngine.Time.realtimeSinceStartup = UnityEngine.Time.realtimeSinceStartup + 2
 A.autoTick()
 local state = Json.decode(files['/auto-test/riichi_auto_state.json'] or '{}')
 assert(type(state) == 'table' and state.safe == true, 'state file reports safe lobby')
 
-print('Lua unattended adapter checks passed: 18')
+print('Lua unattended adapter checks passed: 19')
