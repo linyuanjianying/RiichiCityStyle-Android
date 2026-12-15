@@ -318,4 +318,15 @@ local off = Json.decode(files[nextStatusPath])
 assert(type(off) == 'table' and string.find(off.text, '已关闭', 1, true),
   'auto-next off status ' .. tostring(off and off.text))
 
-print('Lua unattended adapter checks passed: 14')
+
+-- 15. A non-numeric classify id is forwarded unchanged instead of rejected.
+files[nextCfgPath] = Json.encode({ enabled = true, players = 4, stage = 2, round = 1 })
+lobbyFake.GetStageClassifies = function() return {
+  { id = 'classify-77', playerCount = 4, stageType = 2, round = 1, isLock = false },
+} end
+UnityEngine.Time.realtimeSinceStartup = UnityEngine.Time.realtimeSinceStartup + 5
+A.autoTick()
+assert(startedStages[#startedStages] == 'classify-77',
+  'non-numeric classify id ' .. tostring(startedStages[#startedStages]))
+
+print('Lua unattended adapter checks passed: 15')

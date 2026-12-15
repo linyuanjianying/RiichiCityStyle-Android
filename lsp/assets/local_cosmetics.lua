@@ -1031,8 +1031,13 @@ local function nextHall(now)
     end
     if not target then nextStatus('未找到所选场次'); return end
     if target.isLock then nextStatus('所选场次未解锁'); return end
-    local classifyID = tonumber(target.id)
-    if not classifyID then nextStatus('场次数据无效'); return end
+    local classifyID = target.id
+    if classifyID == nil then
+        local keys = {}
+        for k in pairs(target) do keys[#keys + 1] = tostring(k) end
+        nextStatus('场次数据无效: ' .. table.concat(keys, ','))
+        return
+    end
     if now - (Next.startAt or -9) < 4 then
         nextStatus('已请求开始匹配 · 等待服务器'); return
     end

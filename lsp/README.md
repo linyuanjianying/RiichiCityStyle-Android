@@ -1,6 +1,6 @@
-# 一番街助手 0.1.3-lsp.30
+# 一番街助手 0.1.3-lsp.31
 
-模块包名 `dev.riichistyle.inject`，版本码 30。支持 Android 8.0 及以上 ARM64，作用域为 `com.riichicity.happywoods`。
+模块包名 `dev.riichistyle.inject`，版本码 31。支持 Android 8.0 及以上 ARM64，作用域为 `com.riichicity.happywoods`。
 
 ## 游戏内助手
 
