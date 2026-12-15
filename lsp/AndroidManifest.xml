@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.riichistyle.inject"
-    android:versionCode="33"
-    android:versionName="0.1.3-lsp.33">
+    android:versionCode="34"
+    android:versionName="0.1.3-lsp.34">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <queries>
         <package android:name="com.riichicity.happywoods" />

@@ -150,14 +150,14 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             handle.setOnClickListener(v -> menu());
             handle.setOnTouchListener(new View.OnTouchListener() {
                 float downX, downY;
-                int startTop, startLeft;
+                int startTop, startLeft, startSide;
                 boolean moved, cancelled;
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     int action = e.getActionMasked();
-                    FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
                     if (action == MotionEvent.ACTION_DOWN) {
+                        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
                         downX = e.getRawX(); downY = e.getRawY();
-                        startTop = lp.topMargin; startLeft = lp.leftMargin;
+                        startTop = lp.topMargin; startLeft = lp.leftMargin; startSide = handleSide;
                         moved = false; cancelled = false;
                         v.setPressed(true);
                         return true;
@@ -167,12 +167,9 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
                         cancelled = true;
                         v.setPressed(false);
                         if (moved) {
-                            lp.gravity = Gravity.TOP | Gravity.START;
-                            lp.leftMargin = startLeft; lp.topMargin = startTop;
-                            v.setLayoutParams(lp);
-                            handleSide = startLeft + v.getWidth() / 2 < overlay.getWidth() / 2 ? 0 : 1;
+                            handleSide = startSide;
                             handle.setDockRight(handleSide == 1);
-                            placeHandle();
+                            dockHandle(startLeft, startTop);
                         }
                         return true;
                     }
@@ -186,11 +183,10 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
                         moved = true;
                         int maxLeft = Math.max(0, overlay.getWidth() - v.getWidth());
                         int maxTop = Math.max(0, overlay.getHeight() - v.getHeight());
-                        lp.gravity = Gravity.TOP | Gravity.START;
-                        lp.leftMargin = clamp(Math.round(startLeft + dx), 0, maxLeft);
-                        lp.topMargin = clamp(Math.round(startTop + dy), 0, maxTop);
-                        v.setLayoutParams(lp);
-                        handleSide = lp.leftMargin + v.getWidth() / 2f < overlay.getWidth() / 2f ? 0 : 1;
+                        int x = clamp(Math.round(startLeft + dx), 0, maxLeft);
+                        int y = clamp(Math.round(startTop + dy), 0, maxTop);
+                        dockHandle(x, y);
+                        handleSide = x + v.getWidth() / 2f < overlay.getWidth() / 2f ? 0 : 1;
                         handle.setDockRight(handleSide == 1);
                         return true;
                     }
@@ -200,13 +196,11 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
                         FrameLayout.LayoutParams end = (FrameLayout.LayoutParams) v.getLayoutParams();
                         int maxLeft = Math.max(0, overlay.getWidth() - v.getWidth());
                         int maxTop = Math.max(0, overlay.getHeight() - v.getHeight());
-                        end.gravity = Gravity.TOP | Gravity.START;
-                        end.leftMargin = handleSide == 1 ? maxLeft : 0;
-                        end.topMargin = clamp(end.topMargin, 0, maxTop);
-                        v.setLayoutParams(end);
-                        handleFrac = overlay.getHeight() <= 0 ? .40f : (float) end.topMargin / overlay.getHeight();
+                        int x = handleSide == 1 ? maxLeft : 0;
+                        int y = clamp(end.topMargin, 0, maxTop);
+                        dockHandle(x, y);
+                        handleFrac = overlay.getHeight() <= 0 ? .40f : (float) y / overlay.getHeight();
                         prefs.edit().putInt("handleSide", handleSide).putFloat("handleFrac", handleFrac).apply();
-                        placeHandle();
                         return true;
                     }
                     return true;
@@ -218,17 +212,45 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
         int dp(int n) { return Math.round(host.getResources().getDisplayMetrics().density * n); }
         static int clamp(int value, int low, int high) { return Math.max(low, Math.min(high, value)); }
 
+        /**
+         * Moves the handle immediately. Follows the MajSoul assistant: when only
+         * the position changes it offsets the live view bounds and keeps the
+         * margins in sync, instead of waiting for a full layout pass, and asks
+         * the parent to refresh the SurfaceView transparent region so Unity does
+         * not paint over the moved handle until the gesture ends.
+         */
+        void dockHandle(int x, int y) {
+            if (handle.getLayoutParams() == null
+                    || !(handle.getLayoutParams() instanceof FrameLayout.LayoutParams)) return;
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) handle.getLayoutParams();
+            int width = lp.width > 0 ? lp.width : dp(SideHandleView.TOUCH_WIDTH_DP);
+            int height = lp.height > 0 ? lp.height : dp(SideHandleView.TOUCH_DP);
+            int dx = x - lp.leftMargin, dy = y - lp.topMargin;
+            lp.width = width; lp.height = height;
+            lp.gravity = Gravity.TOP | Gravity.START;
+            lp.leftMargin = x; lp.topMargin = y;
+            boolean positionOnly = !handle.isLayoutRequested()
+                    && handle.getWidth() == width && handle.getHeight() == height;
+            if (positionOnly) {
+                if (dx != 0) handle.offsetLeftAndRight(dx);
+                if (dy != 0) handle.offsetTopAndBottom(dy);
+            } else {
+                handle.setLayoutParams(lp);
+            }
+            try {
+                ViewGroup parent = (ViewGroup) handle.getParent();
+                if (parent != null) parent.requestTransparentRegion(handle);
+            } catch (RuntimeException ignored) { }
+        }
+
         void placeHandle() {
             if (overlay.getWidth() <= 0 || overlay.getHeight() <= 0) return;
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) handle.getLayoutParams();
             int width = handle.getWidth() > 0 ? handle.getWidth() : dp(SideHandleView.TOUCH_WIDTH_DP);
             int height = handle.getHeight() > 0 ? handle.getHeight() : dp(SideHandleView.TOUCH_DP);
             int maxLeft = Math.max(0, overlay.getWidth() - width);
             int maxTop = Math.max(0, overlay.getHeight() - height);
-            lp.gravity = Gravity.TOP | Gravity.START;
-            lp.leftMargin = handleSide == 1 ? maxLeft : 0;
-            lp.topMargin = clamp(Math.round(handleFrac * overlay.getHeight()), 0, maxTop);
-            handle.setLayoutParams(lp);
+            dockHandle(handleSide == 1 ? maxLeft : 0,
+                    clamp(Math.round(handleFrac * overlay.getHeight()), 0, maxTop));
         }
 
         void attach() {

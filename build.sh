@@ -271,7 +271,7 @@ with zipfile.ZipFile(out/'resources.apk','a') as z:
 PY
 
 "$align" -p 4 "$lsp_out/resources.apk" "$lsp_out/aligned.apk"
-lsp_apk="$out/RiichiCityInject-0.1.3-lsp.33.apk"
+lsp_apk="$out/RiichiCityInject-0.1.3-lsp.34.apk"
 lsp_store=${LSP_SIGNING_STORE:-build/local.p12}
 if [[ ! -f "$lsp_store" ]]; then
  if [[ -n ${LSP_SIGNING_STORE:-} ]]; then exit 1; fi
