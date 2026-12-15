@@ -87,4 +87,4 @@ Java 侧负责模型决策、延迟、随机性和超时；游戏进程内的 Lu
 
 ## 从独立源码构建
 
-在源码根目录用 Bash 执行 `LSP_ONLY=1 bash build.sh`。使用 JDK 21、Android SDK 35、Build Tools 35.0.0、NDK r27c、Python 3、g++、Clang 和 LLD。可用 `ANDROID_HOME` 和 `ANDROID_NDK_HOME` 指定路径；在无 `ld.lld` 的 ARM64 主机上需提供可执行的 `ld.lld` 包装脚本。ARM64 Linux 运行 x86_64 的 aapt2 需要 QEMU 或兼容的本机工具。源码包包含模块、共用 Java 依赖、测试库、模型和声明。私钥和旧 APK 不随包提供。使用新密钥签名的副本不能直接覆盖原签名安装。
+在源码根目录用 Bash 执行 `bash build.sh`。使用 JDK 21、Android SDK 35、Build Tools 35.0.0、NDK r27c、Python 3、g++、Clang 和 LLD。可用 `ANDROID_HOME` 和 `ANDROID_NDK_HOME` 指定路径；在无 `ld.lld` 的 ARM64 主机上需提供可执行的 `ld.lld` 包装脚本。ARM64 Linux 运行 x86_64 的 aapt2 需要 QEMU 或兼容的本机工具。源码包包含模块、Java 依赖、测试库、模型和声明。个人模块签名库和旧 APK 不随包提供。使用新密钥签名的副本不能直接覆盖原签名安装。

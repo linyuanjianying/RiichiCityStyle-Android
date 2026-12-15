@@ -1,4 +1,4 @@
-"""Offline checks for the manager's optional Mortal v4 converter."""
+"""Offline checks for the optional Mortal v4 converter."""
 import io
 import tempfile
 import unittest

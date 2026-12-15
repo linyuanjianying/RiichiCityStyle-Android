@@ -49,6 +49,7 @@ with zipfile.ZipFile(apk) as z:
     require(len(all_dex) >= len(dex), 'dex present')
     for fixture in (b'Ldev/riichistyle/inject/WindowTest;', b'Lcom/happywoods/riichicity/GameMainActivity;', b'simulated missing content'):
         require(fixture not in all_dex, 'test fixture in APK')
+    require(b'dev.riichistyle.manager' not in all_dex and '打开装扮管理'.encode() not in all_dex, 'retired manager shortcut')
     require(dex.startswith(b'dex\n') and b'0.1.3-lsp.36' in all_dex, 'DEX/version')
     for obsolete in ('单步','连续练习','开始连续','练习切牌','校准','双标记','录入牌面','rc-table-','quickDraft','读取手牌','只看建议','启动无人值守','确认开始','Ldev/riichistyle/inject/ActionPlan;',
                      'Ldev/riichistyle/inject/TableVision$Marker;', 'Ldev/riichistyle/inject/TableWindow$Calibration;', '定时停止'):
@@ -62,7 +63,7 @@ with zipfile.ZipFile(apk) as z:
     for name in ('akagi3p.safetensors', 'akagi4p.safetensors', 'NOTICE', 'LICENSE.txt'):
         asset = 'assets/akagi/' + name
         data = z.read(asset)
-        require(data and data == (Path('app/src/main') / asset).read_bytes(), asset)
+        require(data and data == (Path('lsp') / asset).read_bytes(), asset)
         print(asset, hashlib.sha256(data).hexdigest())
 print('APK metadata, DEX, ARM64, Xposed entry and scope, model assets PASS')
 if baseline.is_file():

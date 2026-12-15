@@ -1,4 +1,4 @@
-"""Archive only the inputs needed for LSP_ONLY, including untracked module files."""
+"""Archive the standalone module, including its model files and notices."""
 import hashlib
 from pathlib import Path
 import sys
@@ -10,21 +10,30 @@ PREFIX = 'RiichiCityStyle-Android/'
 
 def inputs():
     names = ['examples/riichi-city-sanma.jsonl', 'examples/riichi-city-calls.jsonl', 'LICENSE', 'NOTICE', 'build.sh', 'tools/verify_lsp.py', 'tools/package_lsp.py',
-             'app/src/main/assets/LUAJ-LICENSE.txt']
+             'README.md', 'HANDOFF.md', 'tools/COPYING', 'tools/compact_mortal_checkpoint.py',
+             'tools/test_compact_mortal_checkpoint.py']
     names.extend('libs/' + lib + '.jar' for lib in ('api-82', 'luaj-jse-3.0.1', 'android-json-test', 'lspatch-1.2'))
     names.append('libs/onnxruntime-android-1.30.0.aar')
     for path in (ROOT / 'libs' / 'lspatch-assets').rglob('*'):
         if path.is_file(): names.append(path.relative_to(ROOT).as_posix())
     for path in (ROOT / 'offline-engine').rglob('*'):
         if path.is_file(): names.append(path.relative_to(ROOT).as_posix())
-    names.extend('app/src/main/assets/akagi/' + f for f in
-                 ('LICENSE.txt', 'NOTICE', 'akagi3p.safetensors', 'akagi4p.safetensors'))
-    names.extend('app/src/main/java/dev/riichistyle/manager/' + cls + '.java'
-                 for cls in ('Hand', 'Akagi', 'Replay', 'CityRecord', 'ResponseOptions', 'WaitScore'))
+    resources = {
+        'lsp/assets/akagi/' + name for name in
+        ('LICENSE.txt', 'NOTICE', 'akagi3p.safetensors', 'akagi4p.safetensors')
+    }
+    resources.update({'lsp/tests/akagi/parity_3p.json', 'lsp/tests/akagi/parity_4p.json',
+                      'lsp/licenses/LUAJ-LICENSE.txt', 'lsp/licenses/ort/LICENSE',
+                      'lsp/licenses/ort/ThirdPartyNotices.txt'})
+    resources.update('lsp/licenses/mortal/' + name for name in
+                     ('LICENSE','NOTICE','NOTICE-Mortal','Mortal-LICENSE.txt','PORT-NOTICE.txt'))
+    names.extend(resources)
     for path in (ROOT / 'lsp').rglob('*'):
         if path.is_symlink():
             raise ValueError('symlink in module tree')
         if not path.is_file():
+            continue
+        if path.relative_to(ROOT).as_posix() in resources:
             continue
         if path.suffix not in ('.java', '.cpp', '.h', '.lua', '.xml', '.md', '.list') and path.name not in ('xposed_init', 'native_init'):
             raise ValueError('review unexpected file before packaging: ' + str(path))

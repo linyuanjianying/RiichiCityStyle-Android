@@ -1,5 +1,0 @@
-RiichiCityStyle Android manager 0.1.3-android.25
-
-The combined manager with the Mortal engine is distributed under GNU AGPL version 3. Existing Apache-2.0, MIT and other component notices remain applicable. See the included Mortal-LICENSE.txt, NOTICE-Mortal, LICENSE and NOTICE. The manager source archive accompanies the APK and includes the Android sources, build scripts, Cargo manifests and lockfiles, Rust engine and JNI bridge. Distributors must provide corresponding source for the version they distribute.
-
-Modified 2026-12-14 from linyuanjianying/lsp-majsoul-unlock eef9fbd. The native_bot library now builds as a static library, validates the reviewing seat and hand and exports a synchronous offline review interface. The Java manager supplies only visible replay events up to the selected decision and runs ONNX with the legal-action mask supplied by the engine. The bundled weights are for Akagi only. No game or trained Mortal models are included.

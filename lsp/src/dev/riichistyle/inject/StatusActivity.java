@@ -364,12 +364,6 @@ public final class StatusActivity extends Activity {
                 launchPackage(ModuleInfo.TARGET_PACKAGE);
             }
         });
-        button(quick, "打开装扮管理（可选）", false, new Runnable() {
-            @Override
-            public void run() {
-                launchPackage("dev.riichistyle.manager");
-            }
-        });
         button(quick, "刷新模块自检", false, new Runnable() {
             @Override
             public void run() {

@@ -1,3 +1,5 @@
+> 历史记录。当前模块的构建和验收以 [构建说明](HANDOFF.md) 为准。
+
 > 早期原型记录，保留当时的故障与计划。当前进度见[换机说明](HANDOFF.md)和[第 6 版任务清单](HANDOFF-LSP-V6-2026-12-14.md)。下文行号及旧设备路径可能已经变化。
 
 # 一番街 LSP 无人值守移植交接
@@ -76,7 +78,7 @@ test "$failed" -eq 0
 ```bash
 set -eu
 out=$(mktemp -d build/lsp-android-XXXXXX)
-j=app/src/main/java/dev/riichistyle/manager
+j=lsp/src/dev/riichistyle/manager
 sdk=${ANDROID_HOME:-/workspace/android-sdk}
 javac --release 8 -encoding UTF-8 \
   -cp "$sdk/platforms/android-35/android.jar:libs/api-82.jar" -d "$out" \
@@ -87,7 +89,7 @@ javac --release 8 -encoding UTF-8 \
 ## 4. P1 · 独立构建与交付
 
 - [ ] [现有构建脚本](<build.sh#L95-L202>) 默认先构建管理器，LSP 部分只编译 `inject/*.java` 和生成的资源类。增加可独立执行的模块构建入口，包含上面的 Java 依赖和回归测试。`MANAGER_ONLY=1` 会跳过 LSP。
-- [ ] 按当前原型的设计，将 `app/src/main/assets/akagi/` 下三麻、四麻权重和相应许可声明纳入模块。核对 APK 内 `assets/akagi/akagi3p.safetensors`、`assets/akagi/akagi4p.safetensors` 的路径和摘要。用打包后的文件测试两种人数切换、非法手牌、赤五、缺失权重和加载失败，确认异常时停止操作。
+- [ ] 按当前原型的设计，将 `lsp/assets/akagi/` 下三麻、四麻权重和相应许可声明纳入模块。核对 APK 内 `assets/akagi/akagi3p.safetensors`、`assets/akagi/akagi4p.safetensors` 的路径和摘要。用打包后的文件测试两种人数切换、非法手牌、赤五、缺失权重和加载失败，确认异常时停止操作。
 - [ ] 运行原有 Lua 和 C++ 测试。检查 DEX、原生库 ABI、Xposed 入口、作用域、签名和对齐。现有原生构建面向 ARM64，未验证其他架构。环境曾使用 JDK 21、SDK 35、NDK r27c、Java 8 兼容编译。
 - [ ] [模块清单](<lsp/AndroidManifest.xml#L1-L8>) 仍是 `0.1.3-lsp.1`，版本码 1。新版本交付前同步更新版本码、版本名、模块常量、状态页、说明和输出名。保留[旧模块基线](<build/run-WHVjWY/RiichiCityInject-0.1.3-lsp.1.apk>)，核对签名兼容性。
 - [ ] 验收后交付独立模块 APK、对应源码归档、SHA-256 清单和实测记录。手机交付目录为 `/sdcard/Download/DSH-Go/`。保留所有旧版文件，遇到同名冲突先核对。私钥不得进入源码包。没有用户授权不推送、不发布、不向 Telegram 发送文件。
@@ -107,6 +109,5 @@ javac --release 8 -encoding UTF-8 \
 - [ ] 对照源项目完善游戏内控制、调节、状态页，牌面提示、推荐面板、可拖动把手、操作随机性 0–10 级、模型切换和自检。管理器已有的 Akagi、Mortal 离线能力需单独评估模块集成与许可。
 - [ ] 游戏内昵称、表情、区服信息、相关设置，图片重载、恢复原图、大小头像及 Spine 动画。排除源项目的皮肤解锁与清单。
 - [ ] 虚拟屏、定时退出游戏、应用内 LSPatch 打包、应用内 Telegram 验证、运行状态和日志、多语言覆盖。
-- [ ] 管理器的真机覆盖升级、手工验收、真实 Mortal 权重和可选 PyTorch 张量往返仍单独待验。远程 CI 及真实投递也未验证。详见[管理器历史交接](<HANDOFF-2026-12-14.md>)和[第 25 版验收记录](<docs/acceptance/manager-25-acceptance.md>)。
 
 **保留现场。** 工作树中的新文件可能未被 Git 跟踪。不要执行 `git reset --hard` 或 `git clean`，不要用旧源码包覆盖工程，保留本机 `build/local.p12`、离线缓存和历史交付件。下次汇报分开说明源码、自动测试、模块构建和真实设备四项进度。

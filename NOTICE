@@ -1,34 +1,28 @@
-RiichiCityStyle Android manager, modified Android port (2026).
-Based on the manager workflow of RiichiCityStyle v0.1.3, Apache-2.0.
+RiichiCityStyle Android LSP module, modified Android port (2026).
+Based on RiichiCityStyle v0.1.3, Apache-2.0.
 https://github.com/btlstar/RiichiCityStyle/tree/v0.1.3
-Changes include a native Android UI, document-based local backup management, and the companion LSPosed/LSPatch injection module (lsp/).
-The bundled wardrobe.lua adapts local appearance selection, skin memory and avatar rules from local_cosmetics.lua, and lsp/assets/local_cosmetics.lua carries the upstream local-cosmetics script. No game assets are bundled.
-LuaJ 3.0.1 is included under its MIT license, see app/src/main/assets/LUAJ-LICENSE.txt.
+Changes include a standalone Android UI, local model inference, replay
+conversion, riichi scoring and the LSPosed/LSPatch module (lsp/).
+lsp/assets/local_cosmetics.lua carries the upstream local-cosmetics script.
+No game assets are bundled.
+LuaJ 3.0.1 is a test dependency under its MIT license, see lsp/licenses/LUAJ-LICENSE.txt.
 Xposed Bridge API 82 (libs/api-82.jar, compile-only) is licensed under Apache-2.0.
 
-Android manager 0.1.3-android.25 includes independent Java riichi scoring and
-uses Akagi native_bot action_codec indices for offline draw and discard-response options. The
-optional mahjong 1.4.0 reference calculator is used only in tests and is not bundled.
-This Android manager adds a local study UI and Java implementations of
-model inference, replay conversion, defense analysis and the tenpai win-rate
-estimator (adapted tables and rules from analysis/data/agari.rs and agari_rate.rs). Akagi v3 by Shinkuan
+Akagi v3 by Shinkuan
 (Apache-2.0, commit 81f530639cf10740ca1876df827d3c08efbe1175), including
 unmodified bundled Akagi weights and parity fixtures via lsp-majsoul-unlock
 eef9fbd, and the riichi_city offline event mapping from the same Akagi revision.
-See app/src/main/assets/akagi/LICENSE.txt and NOTICE for attribution including
+See lsp/assets/akagi/LICENSE.txt and NOTICE for attribution including
 mahjong-helper. https://github.com/shinkuan/Akagi
-ONNX Runtime Android 1.30.0 by Microsoft (MIT), see app/src/main/assets/ort/
+ONNX Runtime Android 1.30.0 by Microsoft (MIT), see lsp/licenses/ort/
 LICENSE and ThirdPartyNotices.txt. https://github.com/microsoft/onnxruntime
 Android JSON (com.vaadin.external.google:android-json:0.0.20131108.vaadin1)
 is a test-only dependency from Android Open Source Project, Apache-2.0.
-The combined manager with Mortal is distributed under GNU AGPL version 3.
+The combined module with Mortal is distributed under GNU AGPL version 3.
 The original Android manager and Akagi files retain their Apache-2.0 terms.
 Mortal is AGPL-3.0-only and mortal-sp is AGPL-3.0-or-later. See
-app/src/main/assets/mortal for terms, integration changes and attribution.
+lsp/licenses/mortal for terms, integration changes and attribution.
 No trained Mortal weights, Majsoul unlock catalog or game APK are included.
-Only in the source archive: tests/model-fixtures contains synthetic ONNX test
-assets from linyuanjianying/lsp-majsoul-unlock eef9fbd, distributed with its
-GPL-3.0 license in tests/model-fixtures/COPYING.
 
 The optional desktop converter tools/compact_mortal_checkpoint.py is adapted
 from linyuanjianying/lsp-majsoul-unlock eef9fbd (GPL-3.0, tools/COPYING).

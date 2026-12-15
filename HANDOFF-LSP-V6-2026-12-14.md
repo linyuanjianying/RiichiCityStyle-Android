@@ -1,3 +1,5 @@
+> 历史记录。当前模块的构建和验收以 [构建说明](HANDOFF.md) 为准。
+
 # 麻雀一番街 LSP 交接 · 第 6 版之后
 
 2026-12-14 · `dev.riichistyle.inject` · `0.1.3-lsp.6` · 版本码 6 · ARM64 · Android API 26 起
@@ -74,7 +76,6 @@
 - [ ] 优化游戏内推荐面板、启动状态、诊断、错误提示和多语言。复测已有拖动把手、0–10 级训练随机性、延迟设置及模型自检。评估可选 Mortal 权重、许可、内存和兼容性。
 - [ ] 继续评估本机昵称、表情、区服显示、图片重载、恢复原图、大小头像及 Spine 动画。保留一番街原项目装扮目标，排除雀魂的皮肤解锁与清单。
 - [ ] 评估虚拟屏、应用内 LSPatch 打包、应用内 Telegram 验证和运行日志。各项独立验收，未获授权不得实际外发。
-- [ ] 管理器 `dev.riichistyle.manager` 第 25 版单独跟踪真机覆盖升级、手工验收、Mortal 真实权重、可选 PyTorch 往返、远程 CI 和真实投递。参考主仓库的 `HANDOFF-2026-12-14.md` 及 `docs/acceptance/manager-25-acceptance.md`。优先保持 LSP 独立可用。
 
 ## 4. 代码定位
 
@@ -111,7 +112,7 @@ name=RiichiCityInject-0.1.3-lsp.6
 work=$(mktemp -d "$repo/build/v6-check-XXXXXX")
 python3 -m zipfile -e "$release/$name-source.zip" "$work"
 cd "$work/RiichiCityStyle-Android"
-unset MANAGER_ONLY LSP_SIGNING_STORE LSP_BASELINE_APK
+unset LSP_SIGNING_STORE LSP_BASELINE_APK
 LSP_ONLY=1 bash build.sh
 ```
 

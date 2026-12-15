@@ -6,7 +6,6 @@
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
     <queries>
         <package android:name="com.riichicity.happywoods" />
-        <package android:name="dev.riichistyle.manager" />
     </queries>
     <application
         android:label="@string/app_name"

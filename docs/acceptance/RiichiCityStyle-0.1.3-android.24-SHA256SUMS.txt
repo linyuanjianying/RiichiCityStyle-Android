@@ -1,3 +1,0 @@
-b66e73aa37c889da2209a7ae62c8388740305d76e0447937a652d877b37f0031  RiichiCityStyle-0.1.3-android.24.apk
-520350a79bf742c0fd8e381fa8011117375e9417cdc05d21d285d9f4bbee8ff7  RiichiCityStyle-0.1.3-android.24-universal.apk
-15a9ca5b1d09a3a74ee4781af2d71b07836b62d5605c4b7e554d7a39b5479f0d  RiichiCityStyle-0.1.3-android.24-manager-source.zip

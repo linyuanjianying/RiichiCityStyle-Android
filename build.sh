@@ -4,13 +4,12 @@ umask 077
 sdk=${ANDROID_HOME:-/workspace/android-sdk}
 bt=$sdk/build-tools/35.0.0
 jarfile=$sdk/platforms/android-35/android.jar
-src=app/src/main
-java_src=$src/java/dev/riichistyle/manager
-# Default: both APKs. Either *_ONLY=1 selects a single target.
-if [[ ${LSP_ONLY:-0} == 1 && ${MANAGER_ONLY:-0} == 1 ]]; then
- echo 'LSP_ONLY=1 conflicts with MANAGER_ONLY=1' >&2
+# Only the standalone module is built. Keep LSP_ONLY=1 compatible.
+if [[ ${MANAGER_ONLY:-0} == 1 ]]; then
+ echo 'The Android manager target has been retired.' >&2
  exit 2
 fi
+lsp_src=lsp
 mkdir -p build
 out=$(mktemp -d build/run-XXXXXX)
 aapt=("$bt/aapt2")
@@ -21,87 +20,9 @@ luaj=libs/luaj-jse-3.0.1.jar
 json=libs/android-json-test.jar
 printf '%s  %s\n' 9b1f0a3e8f68427c6d74c2bf00ae0e6dbfce35994d3001fed4cef6ecda50be55 "$luaj" \
  dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79 "$json" \
- 4f858939577d0fadd23ca484224ba77e6e1890c898c7b74b350915924d90a895 "$src/assets/akagi/akagi3p.safetensors" \
- 33c20aaba3f349ef689df73b726224804dc4aaff99922093d8f30cc38d709a1d "$src/assets/akagi/akagi4p.safetensors" | sha256sum -c -
+ 4f858939577d0fadd23ca484224ba77e6e1890c898c7b74b350915924d90a895 "$lsp_src/assets/akagi/akagi3p.safetensors" \
+ 33c20aaba3f349ef689df73b726224804dc4aaff99922093d8f30cc38d709a1d "$lsp_src/assets/akagi/akagi4p.safetensors" | sha256sum -c -
 
-if [[ ${LSP_ONLY:-0} != 1 ]]; then
-mkdir -p "$out"/{classes,dex,gen,tests}
-javac -encoding UTF-8 -d "$out/tests" "$java_src/BackupStore.java" tests/BackupTest.java
-java -cp "$out/tests" dev.riichistyle.manager.BackupTest "$out/tests"
-java -cp "$luaj" lua -e 'local ok,err=pcall(dofile,"tests/offline_test.lua"); if not ok then print(err); os.exit(1) end'
-# Package only the Lua core and source compiler. No desktop, scripting or reflection libraries.
-python3 - "$luaj" "$out/core.jar" <<'PY'
-import zipfile,sys,re
-with zipfile.ZipFile(sys.argv[1]) as src,zipfile.ZipFile(sys.argv[2],'x',zipfile.ZIP_DEFLATED) as dst:
- for path in src.namelist():
-  if re.fullmatch(r'org/luaj/vm2/(?:compiler/|lib/)?[^/]+\.class',path):dst.writestr(path,src.read(path))
-PY
-core="$out/core.jar"
-javac -encoding UTF-8 -cp "$core" -d "$out/tests" "$java_src/Wardrobe.java" "$java_src/LuaStyle.java" tests/WardrobeTest.java tests/LuaTest.java tests/StudioTest.java
-for suite in WardrobeTest LuaTest StudioTest; do
- java -cp "$out/tests:$core" "dev.riichistyle.manager.$suite" "$src/assets/catalog.tsv" "$src/assets/wardrobe.lua"
-done
-python3 -B tools/test_compact_mortal_checkpoint.py
-ort=libs/onnxruntime-android-1.30.0.aar
-printf '%s  %s\n' e7fb945e402205f6db858d65bb78d2bdb0812317b383976c9e3bceb4862c73f1 "$ort" | sha256sum -c -
-javac -encoding UTF-8 --release 8 -cp "$json" -d "$out/tests" \
- "$java_src"/{Akagi,Hand,Replay,CityRecord,Review,TurnOptions,ResponseOptions,Defense,AgariRate,WaitScore,ScoreCard,AuditLog,ImportTrace,PortraitPack,ReleaseInfo,OpponentNames,OverlayState,OverlayText,ReplayDocument,HubState,ReplayShare}.java tests/{Study,Replay,CityRecord,Defense,Agari,Score,Turn,Response,Audit,Portrait,Release,Overlay,ReplayDocument,Hub,ReplayShare}Test.java
-for suite in StudyTest ReplayTest CityRecordTest DefenseTest AgariTest ScoreTest TurnTest ResponseTest AuditTest PortraitTest ReleaseTest OverlayTest ReplayDocumentTest HubTest ReplayShareTest; do
- java -cp "$out/tests:$json" "dev.riichistyle.manager.$suite"
-done
-python3 - "$ort" "$out/ort.jar" <<'PY'
-import zipfile,sys
-with zipfile.ZipFile(sys.argv[1]) as src,open(sys.argv[2],'xb') as dst:dst.write(src.read('classes.jar'))
-PY
-if [[ -n ${ORT_JVM_JAR:-} ]]; then
- printf '%s  %s\n' 57d8cedf6f0c8fd6d50ed65c17bf9939f55a4512f4a1f3e732023d258f262ac6 "$ORT_JVM_JAR" | sha256sum -c -
- python3 tests/export_akagi.py "$out/tests"
- policy_cp="$out/tests:$ORT_JVM_JAR:$json:$jarfile"
- javac --release 8 -encoding UTF-8 -cp "$policy_cp" -d "$out/tests" "$java_src/PolicyStore.java" tests/PolicyTest.java
- java -cp "$policy_cp" dev.riichistyle.manager.PolicyTest "$out/tests"
- bash tests/mortal-host.sh tests/model-fixtures
-fi
-"${aapt[@]}" compile --dir "$src/res" -o "$out/res.zip"
-"${aapt[@]}" link -I "$jarfile" --manifest "$src/AndroidManifest.xml" --java "$out/gen" -o "$out/resources.apk" -A "$src/assets" "$out/res.zip"
-javac -encoding UTF-8 --release 8 -classpath "$jarfile:$core:$out/ort.jar" -d "$out/classes" "$java_src"/*.java "$out/gen/dev/riichistyle/manager/R.java"
-jar cf "$out/code.jar" -C "$out/classes" .
-java -XX:ActiveProcessorCount=2 -Xmx768m -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib "$jarfile" --output "$out/dex" "$out/code.jar" "$core" "$out/ort.jar"
-bash offline-engine/build-native.sh "$out/native-review" "${MANAGER_ABIS:-arm64-v8a}"
-python3 - "$out" "$ort" "${MANAGER_ABIS:-arm64-v8a}" <<'PY'
-import zipfile,sys,pathlib
-p=pathlib.Path(sys.argv[1])
-abis=sys.argv[3].split(',')
-assert len(abis)==len(set(abis)) and set(abis)<=set('arm64-v8a armeabi-v7a x86 x86_64'.split())
-with zipfile.ZipFile(p/'resources.apk','a',compression=zipfile.ZIP_DEFLATED) as z,zipfile.ZipFile(sys.argv[2]) as ort:
- for dex in (p/'dex').glob('classes*.dex'):z.write(dex,dex.name)
- for abi in abis:
-  z.write(p/'native-review'/abi/'libcityreview.so', f'lib/{abi}/libcityreview.so')
-  for lib in ('libonnxruntime.so','libonnxruntime4j_jni.so'):
-   z.writestr(f'lib/{abi}/{lib}',ort.read(f'jni/{abi}/{lib}'))
-PY
-"$align" -p 4 "$out/resources.apk" "$out/aligned.apk"
-manager_store=${MANAGER_SIGNING_STORE:-build/local.p12}
-if [[ -n ${MANAGER_SIGNING_STORE:-} && ( ! -f "$manager_store" || ${MANAGER_ONLY:-0} != 1 ) ]]; then
- printf '%s\n' 'MANAGER_SIGNING_STORE must be an existing file and requires MANAGER_ONLY=1' >&2
- exit 1
-fi
-if [[ ! -f "$manager_store" ]]; then
- keytool -genkeypair -keystore build/local.p12 -storepass android -keypass android -alias local -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=RiichiStyle Android Local Build' -storetype PKCS12
-fi
-suffix=''
-if [[ ${MANAGER_ABIS:-arm64-v8a} == 'arm64-v8a,armeabi-v7a,x86,x86_64' ]]; then suffix=-universal; fi
-apk="$out/RiichiCityStyle-0.1.3-android.25${suffix}.apk"
-java -jar "$bt/lib/apksigner.jar" sign --ks "$manager_store" --ks-pass pass:android --out "$apk" "$out/aligned.apk"
-java -jar "$bt/lib/apksigner.jar" verify --verbose "$apk"
-"$align" -c -p 4 "$apk"
-"${aapt[@]}" dump badging "$apk"
-sha256sum "$apk"
-fi
-
-if [[ ${MANAGER_ONLY:-0} == 1 ]]; then exit 0; fi
-
-# --------------------------------------------------------- LSP Inject Module
-lsp_src=lsp
 lsp_out="$out/lsp"
 lsp_base=${LSP_BASELINE_APK:-build/run-WHVjWY/RiichiCityInject-0.1.3-lsp.1.apk}
 api_jar=libs/api-82.jar
@@ -119,11 +40,14 @@ ORTJAR
 # Host JVM: use the real org.json implementation, never the android.jar stubs.
 lsp_java=$lsp_src/src/dev/riichistyle
 lsp_tests=$lsp_src/tests/java/dev/riichistyle
-shared_java=("$java_src"/{Hand,Akagi,Replay,CityRecord,ResponseOptions,WaitScore}.java)
+shared_java=("$lsp_java"/manager/{Hand,Akagi,Replay,CityRecord,ResponseOptions,WaitScore}.java)
 test_cp="$lsp_out/tests:$json"
 javac --release 8 -encoding UTF-8 -cp "$json" -d "$lsp_out/tests" \
  "${shared_java[@]}" "$lsp_java"/manager/{TablePolicy,HandTrial,RecordView,RackDocument}.java "$lsp_java"/inject/{TurnGate,TableVision,RackReader,FaceFeatures,VisibleRack,ModuleInfo,RunLog,ExitSummary,LiveSocket,LiveTable,Unattended}.java \
  "$lsp_tests"/inject/{TurnGateTest,TableVisionTest,RackReaderTest,VisibleRackTest,PracticeTest,RunLogTest,ExitSummaryTest,HandTrialTest,LiveTableTest,UnattendedTest}.java "$lsp_tests"/manager/*.java
+for suite in ReplayTest CityRecordTest AkagiParityTest; do
+ java -cp "$test_cp" "dev.riichistyle.manager.$suite"
+done
 failed=0
 for suite in ExitSummaryTest TurnGateTest TableVisionTest VisibleRackTest PracticeTest RunLogTest LiveTableTest UnattendedTest; do
  if java -cp "$test_cp" "dev.riichistyle.inject.$suite"; then
@@ -225,7 +149,7 @@ javac -encoding UTF-8 --release 8 -classpath "$jarfile:$lspatch_jar:$lsp_out/ort
  "${shared_java[@]}" "$lsp_java"/manager/{TablePolicy,HandTrial,RecordView,RackDocument,ModelStore,PolicyStore,ImportTrace,MortalReview,MortalOnnx}.java "$lsp_java"/inject/{ModuleInfo,StatusActivity,ModuleEmbedder}.java
 echo 'Standalone launcher without Xposed PASS'
 javac -encoding UTF-8 --release 8 -classpath "$jarfile:$api_jar:$lsp_out/ort.jar:$lspatch_jar" -d "$lsp_out/classes" \
- "${shared_java[@]}" "$lsp_java"/{manager,inject}/*.java "$lsp_src/src/org/lsposed/patch/KeystoreSpec.java" "$lsp_out/gen/dev/riichistyle/inject/R.java"
+ "$lsp_java"/{manager,inject}/*.java "$lsp_src/src/org/lsposed/patch/KeystoreSpec.java" "$lsp_out/gen/dev/riichistyle/inject/R.java"
 # Use the compiled Android lifecycle callback with host-only session fixtures.
 # Keep the fixture output separate from classes, which is the only input to D8.
 window_test=$lsp_src/tests/window
@@ -247,7 +171,7 @@ so=pathlib.Path(sys.argv[3])
 review=pathlib.Path(sys.argv[4])
 with zipfile.ZipFile(out/'resources.apk','a') as z:
  for name in ('akagi3p.safetensors','akagi4p.safetensors','LICENSE.txt','NOTICE'):
-  z.write(pathlib.Path('app/src/main/assets/akagi')/name,'assets/akagi/'+name,compress_type=zipfile.ZIP_DEFLATED)
+  z.write(src/'assets/akagi'/name,'assets/akagi/'+name,compress_type=zipfile.ZIP_DEFLATED)
  for dex in sorted((out/'dex').glob('classes*.dex')):
   z.write(dex,dex.name,compress_type=zipfile.ZIP_DEFLATED)
  z.write(so,'lib/arm64-v8a/libriichiinject.so',compress_type=zipfile.ZIP_STORED)

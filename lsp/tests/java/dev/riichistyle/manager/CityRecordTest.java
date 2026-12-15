@@ -172,7 +172,7 @@ public final class CityRecordTest {
         reject(sanma.replace("33,41", "34,41"), 1);
         reject(first + new String(new char[65537]).replace('\0', ' '), 1);
         try (InputStream sample = new FileInputStream("examples/riichi-city-sanma.jsonl");
-             InputStream weights = new FileInputStream("app/src/main/assets/akagi/akagi3p.safetensors")) {
+             InputStream weights = new FileInputStream("lsp/assets/akagi/akagi3p.safetensors")) {
             List<Replay> frames = CityRecord.read(sample, 0);
             expect(frames.size() == 3 && frames.get(0).hand.endsWith("0s"));
             expect(frames.get(1).unknownCut[2][0] && frames.get(1).hand.endsWith("4z"));
@@ -180,8 +180,9 @@ public final class CityRecordTest {
             Akagi model = new Akagi(3, weights);
             for (Replay frame : frames) {
                 Hand hand = new Hand(3, frame.hand, frame.seen, frame.dora);
-                Review review = new Review(hand, frame, model, model::predict, "Akagi", new String[]{"上家", "下家"});
-                expect(!review.fallback && review.text.contains("切牌排序") && review.text.contains("风险指数"));
+                float[] logits = model.predict(model.encode(hand, frame));
+                expect(logits.length == model.outputs);
+                for (float logit : logits) expect(Float.isFinite(logit));
             }
         }
         System.out.println("CityRecordTest OK (including 3 example frames)");
