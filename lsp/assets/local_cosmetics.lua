@@ -573,7 +573,8 @@ local function autoPaths()
     if not base then return nil end
     return base .. '/riichi_auto_cmd.json', base .. '/riichi_auto_ack.json',
             base .. '/riichi_auto_coords.json', base .. '/riichi_auto_next.json',
-            base .. '/riichi_auto_next_status.json'
+            base .. '/riichi_auto_next_status.json', base .. '/riichi_auto_extras.json',
+            base .. '/riichi_auto_state.json'
 end
 local function autoRead(path)
     local ok, value = pcall(function() return csharp.System.IO.File.ReadAllText(path) end)
@@ -601,6 +602,216 @@ local function autoWrite(path, text)
     if okIo and file then file:write(text); file:close(); return true end
     return false
 end
+-- ----------------------------------------------------------- names & state bridge
+-- Java writes display-only names and the Lua tick reports the process state used
+-- by timed exit. Both stay inside the game process; nothing is sent to the server.
+local nextView
+local Extras = {
+    readAt = -9, sig = '', hooked = false, selfName = '', mode = 'normal',
+    names = {'', '', ''}, slots = {}, stateAt = -9,
+}
+A.extras = Extras
+local EXTRA_PRESET = {'领头的羊', '镇山的虎', '远见的鹰'}
+
+local function extraMyUid()
+    local v = nil
+    local ok = pcall(function() v = GameModules.ModelMgr:GetModel(EModelType.Player):GetUserID() end)
+    if not ok or v == nil then
+        local ok2, v2 = pcall(function() return GameModules.ModelMgr:GetModel(EModelType.Login):GetUserID() end)
+        if ok2 then v = v2 end
+    end
+    if v ~= nil and tostring(v) ~= '' then return tostring(v) end
+    return nil
+end
+
+local function extraLabel(uid, identity)
+    if type(identity) == 'number' and identity ~= 0 then return nil end
+    if uid == nil then return nil end
+    local id = tostring(uid)
+    if id == '' then return nil end
+    local me = extraMyUid()
+    if me and id == me then
+        if Extras.selfName ~= '' then return Extras.selfName end
+        return nil
+    end
+    if Extras.mode == 'normal' then return nil end
+    local slot = Extras.slots[id]
+    if not slot then return nil end
+    local label = Extras.mode == 'preset' and EXTRA_PRESET[slot] or Extras.names[slot]
+    if type(label) == 'string' and label ~= '' then return label end
+    return nil
+end
+
+local function extraInstallHooks()
+    if Extras.hooked then return true end
+    local ok, helper = pcall(function() return CommonHelper end)
+    if not ok or type(helper) ~= 'table' or type(helper.GetPlayerNickName) ~= 'function' then return false end
+    local original = helper.GetPlayerNickName
+    helper.GetPlayerNickName = function(live_type, uid, origin, role_id, identity, mortal, skin, robot, model)
+        local okCall, res = pcall(original, live_type, uid, origin, role_id, identity, mortal, skin, robot, model)
+        if not okCall then res = origin end
+        local okOver, override = pcall(extraLabel, uid, identity)
+        if okOver and type(override) == 'string' and override ~= '' then return override end
+        return res
+    end
+    Extras.originalGetPlayerNickName = original
+    pcall(function()
+        local pm = GameModules.ModelMgr:GetModel(EModelType.Player)
+        if pm and type(pm.GetNickName) == 'function' and not Extras.playerModelHooked then
+            local orig = pm.GetNickName
+            pm.GetNickName = function(self, ...)
+                local okCall, res = pcall(orig, self, ...)
+                if not okCall then res = '' end
+                if Extras.selfName ~= '' then return Extras.selfName end
+                return res
+            end
+            Extras.playerModelHooked = true
+        end
+    end)
+    Extras.hooked = true
+    return true
+end
+
+local function extraUpdateSlots()
+    local view = nil
+    if UIHelper and UIViewDef and type(UIHelper.FindView) == 'function' then
+        pcall(function() view = UIHelper.FindView(UIViewDef.Room) end)
+    end
+    if type(view) ~= 'table' then return end
+    local data = view.room_data or view.enter_room_data
+    if type(data) ~= 'table' or type(data.players) ~= 'table' then return end
+    local me = extraMyUid()
+    if not me then return end
+    local list, myPos = {}, nil
+    for _, p in ipairs(data.players) do
+        if type(p) == 'table' and type(p.user) == 'table' and p.user.user_id ~= nil then
+            local pos = tonumber(p.position_at or p.position)
+            if pos then
+                local id = tostring(p.user.user_id)
+                list[#list + 1] = { id = id, pos = pos }
+                if id == me then myPos = pos end
+            end
+        end
+    end
+    local n = #list
+    if (n ~= 3 and n ~= 4) or myPos == nil then return end
+    local slots = {}
+    for _, item in ipairs(list) do
+        if item.id ~= me then
+            local rel = (item.pos - myPos) % n
+            if rel < 0 then rel = rel + n end
+            local slot = nil
+            if n == 4 then
+                if rel == 1 then slot = 3
+                elseif rel == 2 then slot = 2
+                elseif rel == 3 then slot = 1 end
+            else
+                if rel == 1 then slot = 2
+                elseif rel == 2 then slot = 1 end
+            end
+            if slot then slots[item.id] = slot end
+        end
+    end
+    Extras.slots = slots
+end
+
+local function extraRefreshViews()
+    if not extraInstallHooks() then return end
+    pcall(extraUpdateSlots)
+    local view = nil
+    if UIHelper and UIViewDef and type(UIHelper.FindView) == 'function' then
+        pcall(function() view = UIHelper.FindView(UIViewDef.Room) end)
+    end
+    if type(view) ~= 'table' then return end
+    pcall(function()
+        if type(view.UpdateLanguage) == 'function' then view:UpdateLanguage() end
+    end)
+    local function scan(t, depth, seen)
+        if type(t) ~= 'table' or depth < 0 or seen[t] then return nil end
+        seen[t] = true
+        if t ~= view and type(t.UpdateRoomData) == 'function' then return t end
+        if depth == 0 then return nil end
+        local n = 0
+        for _, v in pairs(t) do
+            n = n + 1
+            if n > 200 then break end
+            if type(v) == 'table' and v ~= t then
+                local found = scan(v, depth - 1, seen)
+                if found then return found end
+            end
+        end
+        return nil
+    end
+    local child = scan(view, 2, {})
+    if child then
+        pcall(function() child:UpdateRoomData() end)
+        pcall(function()
+            if type(child.UpdateLanguage) == 'function' then child:UpdateLanguage() end
+        end)
+    end
+end
+
+local function extraRead()
+    local _, _, _, _, _, extrasPath = autoPaths()
+    if not extrasPath then return end
+    local text = autoRead(extrasPath)
+    if text == Extras.sig then return end
+    local json = codec()
+    if not json then return end
+    if not text or text == '' then
+        Extras.sig = ''
+        Extras.selfName = ''
+        Extras.mode = 'normal'
+        Extras.names = {'', '', ''}
+        extraRefreshViews()
+        return
+    end
+    local ok, data = pcall(json.decode, text)
+    if not ok or type(data) ~= 'table' then return end
+    Extras.sig = text
+    Extras.selfName = type(data.selfName) == 'string' and data.selfName or ''
+    local mode = data.opponentMode
+    if mode ~= 'preset' and mode ~= 'custom' then mode = 'normal' end
+    Extras.mode = mode
+    local names = {'', '', ''}
+    if type(data.opponentNames) == 'table' then
+        for i = 1, 3 do
+            local v = data.opponentNames[i]
+            if type(v) == 'string' then names[i] = v end
+        end
+    end
+    Extras.names = names
+    extraRefreshViews()
+end
+
+local function extraWriteState(now)
+    if now - (Extras.stateAt or -9) < 0.4 then return end
+    Extras.stateAt = now
+    local _, _, _, _, _, _, statePath = autoPaths()
+    if not statePath then return end
+    local proc, inGame, final, safe = '', false, false, false
+    pcall(function()
+        proc = tostring(GameModules.ProceMgr:GetCurrProceType() or '')
+        local proce = GameModules.ProceMgr:GetCurrProce()
+        local game = nil
+        if proce and type(proce.GetGame) == 'function' then game = proce:GetGame() end
+        inGame = game ~= nil and game.isGameStart == true
+        if UIViewDef and nextView and UIViewDef.GameResultFinal then
+            final = nextView(UIViewDef.GameResultFinal) ~= nil
+        end
+        local normal = EProceStateType and EProceStateType.NormalRoom
+        safe = final or (normal ~= nil and proc ~= tostring(normal)) or (normal ~= nil and not inGame)
+    end)
+    local json = codec()
+    if not json then return end
+    local ok, text = pcall(json.encode, {
+        proc = proc, inGame = inGame and true or false,
+        final = final and true or false, safe = safe and true or false,
+        at = os.time(),
+    })
+    if ok then autoWrite(statePath, text) end
+end
+
 local function autoAck(id, state, reason)
     local json = codec(); if not json then return end
     local ackPath = select(2, autoPaths()); if not ackPath then return end
@@ -890,7 +1101,7 @@ local function nextRead(now)
     local round = tonumber(cfg.round)
     if round == 1 or round == 2 then Next.round = math.floor(round) end
 end
-local function nextView(def)
+nextView = function(def)
     if not def or not (UIHelper and UIViewDef and UIHelper.IsViewShow) then return nil end
     local ok, shown = pcall(function() return UIHelper.IsViewShow(def) end)
     if not ok or not shown then return nil end
@@ -1098,11 +1309,17 @@ local function autoTick()
     local now = Auto.now()
     if Auto.lastTick >= 0 and now - Auto.lastTick < 0.08 then return end
     Auto.lastTick = now
+    if Extras.readAt < 0 or now - Extras.readAt >= 0.5 then
+        Extras.readAt = now
+        pcall(extraRead)
+        if not Extras.hooked then pcall(extraInstallHooks) end
+    end
     if not Auto.lastCoordAt or now - Auto.lastCoordAt >= 0.15 then
         Auto.lastCoordAt = now
         pcall(autoReportCoords)
     end
     pcall(autoNextTick)
+    pcall(extraWriteState, now)
     local cmdPath = autoPaths()
     if not cmdPath then return end
     local text = autoRead(cmdPath)
@@ -1146,6 +1363,10 @@ Auto.tick = autoTick
 A.autoTick = autoTick
 local autoOriginalOnMessage = A.onMessage
 A.onMessage = function(packet)
+    pcall(function()
+        if not Extras.hooked then extraInstallHooks() end
+        if not Extras.readAt or Extras.readAt < 0 then Extras.readAt = 0; extraRead() end
+    end)
     autoOriginalOnMessage(packet)
     pcall(function() if autoEnsure() then autoTick() end end)
 end

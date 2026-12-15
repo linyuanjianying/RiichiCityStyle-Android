@@ -11,9 +11,11 @@ import java.io.IOException;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.*;
+import dev.riichistyle.manager.LiveScore;
 import dev.riichistyle.manager.ModelStore;
 import dev.riichistyle.manager.RecordView;
 import dev.riichistyle.manager.Replay;
@@ -94,9 +96,19 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
         long deadline, seenGeneration = -1, handledTipRevision = -1;
         final Unattended auto;
         final File nextFile, nextStatusFile;
+        final File extrasFile, stateFile;
         boolean nextOn;
         int nextPlayers = 4, nextStage = 1, nextRound = 1;
         final TileHintOverlay hints;
+        final ScoreHud scoreHudView;
+        boolean scoreHud = true, hideHandle;
+        String selfName = "", opponentMode = "normal";
+        final String[] opponentNames = new String[]{"", "", ""};
+        int exitHours, exitMinutes;
+        long exitDeadline, exitStateReadAt;
+        boolean exitDue, exiting;
+        String extrasSignature = "";
+        String scoreHudSig = "";
         List<TablePolicy.Recommendation> currentHints = Collections.emptyList();
         List<TablePolicy.ActionHint> currentActionHints = Collections.emptyList();
         String hintContext = "";
@@ -134,11 +146,24 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             nextPlayers = prefs.getInt("nextPlayers", 4) == 3 ? 3 : 4;
             nextStage = Math.max(1, Math.min(4, prefs.getInt("nextStage", 1)));
             nextRound = prefs.getInt("nextRound", 1) == 2 ? 2 : 1;
+            extrasFile = new File(filesDir, "riichi_auto_extras.json");
+            stateFile = new File(filesDir, "riichi_auto_state.json");
+            scoreHud = prefs.getBoolean("scoreHud", true);
+            hideHandle = prefs.getBoolean("hideHandle", false);
+            selfName = sanitizeName(prefs.getString("selfName", ""));
+            int mode = prefs.getInt("opponentMode", 0);
+            opponentMode = mode == 1 ? "preset" : mode == 2 ? "custom" : "normal";
+            for (int i = 0; i < opponentNames.length; i++)
+                opponentNames[i] = sanitizeName(prefs.getString("opponentName" + i, ""));
+            exitHours = Math.max(0, Math.min(99, prefs.getInt("exitHours", 0)));
+            exitMinutes = Math.max(0, Math.min(59, prefs.getInt("exitMinutes", 0)));
             writeNext();
             overlay = new FrameLayout(host);
             overlay.setClipChildren(false);
             hints = new TileHintOverlay(host, overlay, new File(filesDir, "riichi_auto_coords.json"));
+            scoreHudView = new ScoreHud(host, overlay);
             handle = new SideHandleView(host);
+            handle.setConcealed(hideHandle);
             handleSide = prefs.getInt("handleSide", 0) == 1 ? 1 : 0;
             handleFrac = Math.max(0f, Math.min(0.94f, prefs.getFloat("handleFrac", 0.40f)));
             handle.setDockRight(handleSide == 1);
@@ -149,17 +174,23 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             overlay.addView(handle, hp);
             handle.setOnClickListener(v -> menu());
             handle.setOnTouchListener(new View.OnTouchListener() {
-                float downX, downY;
-                int startTop, startLeft, startSide;
+                float downX, downY, startTx, startTy;
+                int startLeft, startTop, startSide, maxLeft, maxTop;
                 boolean moved, cancelled;
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     int action = e.getActionMasked();
                     if (action == MotionEvent.ACTION_DOWN) {
+                        v.animate().cancel();
                         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) v.getLayoutParams();
                         downX = e.getRawX(); downY = e.getRawY();
-                        startTop = lp.topMargin; startLeft = lp.leftMargin; startSide = handleSide;
+                        startLeft = lp.leftMargin; startTop = lp.topMargin;
+                        startTx = v.getTranslationX(); startTy = v.getTranslationY();
+                        startSide = handleSide;
+                        maxLeft = Math.max(0, overlay.getWidth() - v.getWidth());
+                        maxTop = Math.max(0, overlay.getHeight() - v.getHeight());
                         moved = false; cancelled = false;
                         v.setPressed(true);
+                        if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
                         return true;
                     }
                     if (action == MotionEvent.ACTION_POINTER_DOWN || e.getPointerCount() > 1
@@ -169,7 +200,8 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
                         if (moved) {
                             handleSide = startSide;
                             handle.setDockRight(handleSide == 1);
-                            dockHandle(startLeft, startTop);
+                            v.animate().translationX(0f).translationY(0f)
+                                    .setDuration(120).start();
                         }
                         return true;
                     }
@@ -181,26 +213,48 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
                         float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
                         if (!moved && Math.max(Math.abs(dx), Math.abs(dy)) <= handleSlop) return true;
                         moved = true;
-                        int maxLeft = Math.max(0, overlay.getWidth() - v.getWidth());
-                        int maxTop = Math.max(0, overlay.getHeight() - v.getHeight());
-                        int x = clamp(Math.round(startLeft + dx), 0, maxLeft);
-                        int y = clamp(Math.round(startTop + dy), 0, maxTop);
-                        dockHandle(x, y);
-                        handleSide = x + v.getWidth() / 2f < overlay.getWidth() / 2f ? 0 : 1;
-                        handle.setDockRight(handleSide == 1);
+                        float visualLeft = startLeft + startTx + dx;
+                        float visualTop = startTop + startTy + dy;
+                        if (visualLeft < 0) visualLeft = 0;
+                        else if (visualLeft > maxLeft) visualLeft = maxLeft;
+                        if (visualTop < 0) visualTop = 0;
+                        else if (visualTop > maxTop) visualTop = maxTop;
+                        v.setTranslationX(visualLeft - startLeft);
+                        v.setTranslationY(visualTop - startTop);
+                        int side = visualLeft + v.getWidth() / 2f < overlay.getWidth() / 2f ? 0 : 1;
+                        if (side != handleSide) {
+                            handleSide = side;
+                            handle.setDockRight(side == 1);
+                        }
                         return true;
                     }
                     if (action == MotionEvent.ACTION_UP) {
                         v.setPressed(false);
                         if (!moved) { v.performClick(); return true; }
-                        FrameLayout.LayoutParams end = (FrameLayout.LayoutParams) v.getLayoutParams();
-                        int maxLeft = Math.max(0, overlay.getWidth() - v.getWidth());
-                        int maxTop = Math.max(0, overlay.getHeight() - v.getHeight());
-                        int x = handleSide == 1 ? maxLeft : 0;
-                        int y = clamp(end.topMargin, 0, maxTop);
-                        dockHandle(x, y);
-                        handleFrac = overlay.getHeight() <= 0 ? .40f : (float) y / overlay.getHeight();
-                        prefs.edit().putInt("handleSide", handleSide).putFloat("handleFrac", handleFrac).apply();
+                        float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                        float visualLeft = startLeft + startTx + dx;
+                        float visualTop = startTop + startTy + dy;
+                        if (visualLeft < 0) visualLeft = 0;
+                        else if (visualLeft > maxLeft) visualLeft = maxLeft;
+                        if (visualTop < 0) visualTop = 0;
+                        else if (visualTop > maxTop) visualTop = maxTop;
+                        final int side = visualLeft + v.getWidth() / 2f < overlay.getWidth() / 2f ? 0 : 1;
+                        handleSide = side;
+                        handle.setDockRight(side == 1);
+                        final int x = side == 1 ? maxLeft : 0;
+                        final int y = clamp(Math.round(visualTop), 0, maxTop);
+                        final int leftBase = startLeft, topBase = startTop;
+                        v.animate().translationX(x - leftBase).translationY(y - topBase)
+                                .setDuration(150)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                                .withEndAction(() -> {
+                                    if (closed) return;
+                                    dockHandle(x, y);
+                                    v.setTranslationX(0f); v.setTranslationY(0f);
+                                    handleFrac = overlay.getHeight() <= 0 ? .40f : (float) y / overlay.getHeight();
+                                    prefs.edit().putInt("handleSide", handleSide)
+                                            .putFloat("handleFrac", handleFrac).apply();
+                                }).start();
                         return true;
                     }
                     return true;
@@ -245,6 +299,9 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
 
         void placeHandle() {
             if (overlay.getWidth() <= 0 || overlay.getHeight() <= 0) return;
+            handle.animate().cancel();
+            if (handle.getTranslationX() != 0f) handle.setTranslationX(0f);
+            if (handle.getTranslationY() != 0f) handle.setTranslationY(0f);
             int width = handle.getWidth() > 0 ? handle.getWidth() : dp(SideHandleView.TOUCH_WIDTH_DP);
             int height = handle.getHeight() > 0 ? handle.getHeight() : dp(SideHandleView.TOUCH_DP);
             int maxLeft = Math.max(0, overlay.getWidth() - width);
@@ -256,8 +313,175 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
         void attach() {
             root.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
             writeNext();
+            writeExtras(true);
             live.open();
             ui.post(tick);
+        }
+
+        static String sanitizeName(String raw) {
+            if (raw == null) return "";
+            StringBuilder clean = new StringBuilder();
+            for (int i = 0; i < raw.length() && clean.length() < 24; ) {
+                int cp = raw.codePointAt(i);
+                i += Character.charCount(cp);
+                int kind = Character.getType(cp);
+                if (Character.isISOControl(cp) || kind == Character.FORMAT
+                        || kind == Character.SURROGATE
+                        || kind == Character.LINE_SEPARATOR
+                        || kind == Character.PARAGRAPH_SEPARATOR) continue;
+                if (clean.length() + Character.charCount(cp) > 24) break;
+                clean.appendCodePoint(Character.isSpaceChar(cp) ? ' ' : cp);
+            }
+            return clean.toString().trim();
+        }
+
+        void writeExtras(boolean force) {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("selfName", selfName == null ? "" : selfName);
+                o.put("opponentMode", opponentMode == null ? "normal" : opponentMode);
+                org.json.JSONArray names = new org.json.JSONArray();
+                for (String name : opponentNames) names.put(name == null ? "" : name);
+                o.put("opponentNames", names);
+                o.put("seq", System.currentTimeMillis());
+                String text = o.toString();
+                if (!force && text.equals(extrasSignature)) return;
+                extrasSignature = text;
+                java.io.FileOutputStream out = new java.io.FileOutputStream(extrasFile);
+                try { out.write(text.getBytes("UTF-8")); } finally { out.close(); }
+            } catch (Exception | LinkageError ignored) { }
+        }
+
+        void setHideHandle(boolean on) {
+            if (hideHandle == on) return;
+            hideHandle = on;
+            prefs.edit().putBoolean("hideHandle", on).apply();
+            handle.setConcealed(on);
+            last = on ? "已隐藏把手 · 原位置仍可点击和拖动" : "已显示把手";
+            refreshHints(live.snapshot());
+        }
+
+        void setScoreHud(boolean on) {
+            if (scoreHud == on) return;
+            scoreHud = on;
+            prefs.edit().putBoolean("scoreHud", on).apply();
+            scoreHudSig = "";
+            if (!on) scoreHudView.hide();
+            last = on ? "推荐番点已开启" : "推荐番点已关闭";
+            refreshHints(live.snapshot());
+        }
+
+        void setSelfName(String value) {
+            String next = sanitizeName(value);
+            selfName = next;
+            prefs.edit().putString("selfName", next).apply();
+            writeExtras(true);
+            last = next.isEmpty() ? "已恢复自己的原昵称" : "已设置自己的显示昵称";
+            refreshNamingViews();
+        }
+
+        void setOpponentMode(String mode) {
+            if (!"normal".equals(mode) && !"preset".equals(mode) && !"custom".equals(mode)) return;
+            opponentMode = mode;
+            prefs.edit().putInt("opponentMode", "preset".equals(mode) ? 1 : "custom".equals(mode) ? 2 : 0).apply();
+            writeExtras(true);
+            refreshNamingViews();
+        }
+
+        void setOpponentName(int index, String value) {
+            if (index < 0 || index >= opponentNames.length) return;
+            String next = sanitizeName(value);
+            opponentNames[index] = next;
+            prefs.edit().putString("opponentName" + index, next).apply();
+            writeExtras(true);
+            refreshNamingViews();
+        }
+
+        void refreshNamingViews() {
+            writeExtras(true);
+            last = "对手昵称与自己的昵称已更新";
+        }
+
+        void startTimedExit(int hours, int minutes) {
+            exitHours = Math.max(0, Math.min(99, hours));
+            exitMinutes = Math.max(0, Math.min(59, minutes));
+            prefs.edit().putInt("exitHours", exitHours).putInt("exitMinutes", exitMinutes).apply();
+            long total = (exitHours * 60L + exitMinutes) * 60000L;
+            if (total <= 0) { tell("请设置大于 0 的退出时间"); return; }
+            exitDeadline = SystemClock.elapsedRealtime() + total;
+            exitDue = false;
+            last = "定时退出已开启 · " + formatClock(total);
+        }
+
+        void stopTimedExit() {
+            exitDeadline = 0;
+            exitDue = false;
+            last = "定时退出已关闭";
+        }
+
+        static String formatClock(long ms) {
+            long total = Math.max(0, ms / 1000L);
+            return String.format(Locale.ROOT, "%02d:%02d:%02d",
+                    total / 3600, (total % 3600) / 60, total % 60);
+        }
+
+        String timedExitReport() {
+            if (exitDeadline == 0) {
+                if (exitDue) return "时间已到 · 等待本场结算或回到大厅后退出游戏";
+                return "未开启 · 已选 " + exitHours + " 小时 " + exitMinutes + " 分钟";
+            }
+            long left = exitDeadline - SystemClock.elapsedRealtime();
+            if (left <= 0 || exitDue) return "时间已到 · 等待本场结算或回到大厅后退出游戏";
+            return "剩余 " + formatClock(left) + " · 到点后完成本场并退出游戏";
+        }
+
+        void tickTimedExit() {
+            if (exiting || exitDeadline == 0) return;
+            long now = SystemClock.elapsedRealtime();
+            if (!exitDue && now >= exitDeadline) {
+                exitDue = true;
+                if (nextOn) {
+                    nextOn = false;
+                    saveNext();
+                }
+                record("定时退出 · 时间已到");
+                last = "定时退出 · 时间已到，等待本场结算";
+            }
+            if (!exitDue) return;
+            if (now - exitStateReadAt < 350) return;
+            exitStateReadAt = now;
+            try {
+                byte[] buf = new byte[2048];
+                int n = 0;
+                java.io.FileInputStream in = new java.io.FileInputStream(stateFile);
+                try {
+                    int r;
+                    while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
+                } finally { in.close(); }
+                org.json.JSONObject o = new org.json.JSONObject(new String(buf, 0, n, "UTF-8"));
+                long at = o.optLong("at", 0L);
+                long nowEpoch = System.currentTimeMillis() / 1000L;
+                if (at > 0 && nowEpoch - at <= 6 && o.optBoolean("safe", false)) {
+                    exitGameProcess();
+                }
+            } catch (Exception | LinkageError ignored) { }
+        }
+
+        void exitGameProcess() {
+            if (exiting) return;
+            exiting = true;
+            last = "定时退出 · 正在退出游戏";
+            if (auto.enabled()) auto.stop("定时退出");
+            hints.hide();
+            scoreHudView.hide();
+            endLog("定时退出");
+            try { if (dialog != null) dialog.dismiss(); } catch (RuntimeException ignored) { }
+            try { host.finishAndRemoveTask(); }
+            catch (RuntimeException error) { try { host.finish(); } catch (RuntimeException ignored) { } }
+            ui.postDelayed(() -> {
+                try { android.os.Process.killProcess(android.os.Process.myPid()); }
+                catch (RuntimeException ignored) { }
+            }, 500);
         }
 
         /** Writes the auto-next configuration for the in-game Lua adapter. */
@@ -336,6 +560,7 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             currentActionHints = Collections.emptyList();
             hintContext = "";
             cleanup("hints", hints::close);
+            try { scoreHudView.hide(); } catch (RuntimeException | LinkageError ignored) { }
             live.close();
             cleanup("callbacks", () -> ui.removeCallbacksAndMessages(null));
             cleanup("worker", worker::shutdownNow);
@@ -442,6 +667,8 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             if (closed) return;
             ui.postDelayed(tick, 330);
             long now = SystemClock.elapsedRealtime();
+            tickTimedExit();
+            if (exiting) return;
             if (auto.enabled() && deadline != 0 && now >= deadline) {
                 stopAuto("计时结束");
                 last = "无人值守已停止 · 计时结束";
@@ -476,19 +703,55 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             currentActionHints = Collections.emptyList();
             hintContext = "";
             hints.hide();
+            scoreHudView.hide();
+            scoreHudSig = "";
         }
 
         void refreshHints(Snapshot snap) {
-            if (!hintsVisible() || snap == null
-                    || (currentHints.isEmpty() && currentActionHints.isEmpty())) {
+            boolean show = hintsVisible() && snap != null
+                    && !(currentHints.isEmpty() && currentActionHints.isEmpty())
+                    && hintContext.equals(contextKey(snap));
+            if (!show) {
                 hints.hide();
-                return;
-            }
-            if (!hintContext.equals(contextKey(snap))) {
-                hints.hide();
+                scoreHudView.hide();
+                scoreHudSig = "";
                 return;
             }
             hints.update(currentHints, currentActionHints);
+            updateScoreHud(snap);
+        }
+
+        void updateScoreHud(Snapshot snap) {
+            if (!scoreHud || snap == null || snap.frame == null || currentHints.isEmpty()
+                    || !snap.myAction || snap.tip == null || !"current".equals(snap.tip.kind)
+                    || snap.riichi) {
+                scoreHudView.hide();
+                scoreHudSig = "";
+                return;
+            }
+            StringBuilder key = new StringBuilder(contextKey(snap));
+            for (TablePolicy.Recommendation rec : currentHints) {
+                key.append('|').append(rec.face).append(':')
+                        .append(Math.round(rec.weight * 10));
+            }
+            String sig = key.toString();
+            if (sig.equals(scoreHudSig)) return;
+            scoreHudSig = sig;
+            StringBuilder out = new StringBuilder("推荐切牌 · 决策概率");
+            int shown = 0;
+            for (TablePolicy.Recommendation rec : currentHints) {
+                if (shown >= 4) break;
+                String face = TablePolicy.tileName(rec.face);
+                if (face.isEmpty()) continue;
+                out.append("\n切 ").append(face).append("  ")
+                        .append(rec.weight > 0 ? String.format(Locale.ROOT, "%.0f%%", rec.weight) : "—");
+                shown++;
+            }
+            try {
+                LiveScore.Result score = LiveScore.evaluate(snap.frame, currentHints);
+                for (String line : score.lines) out.append('\n').append(line);
+            } catch (RuntimeException | LinkageError ignored) { }
+            scoreHudView.update(sig, out.toString());
         }
 
         void applySnapshot(Snapshot snap) {

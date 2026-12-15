@@ -329,4 +329,20 @@ A.autoTick()
 assert(startedStages[#startedStages] == 'classify-77',
   'non-numeric classify id ' .. tostring(startedStages[#startedStages]))
 
-print('Lua unattended adapter checks passed: 15')
+-- 16. extras bridge overrides display names for self and opponents without touching the network.
+model.GetUserID = function() return 77 end
+CommonHelper = { GetPlayerNickName = function(live_type, uid, origin) return origin end }
+local extrasPath = '/auto-test/riichi_auto_extras.json'
+files[extrasPath] = Json.encode({ selfName = 'MeName', opponentMode = 'preset',
+  opponentNames = {'', '', ''} })
+UnityEngine.Time.realtimeSinceStartup = UnityEngine.Time.realtimeSinceStartup + 5
+A.autoTick()
+assert(CommonHelper.GetPlayerNickName(0, 77, 'Orig', 0, 0) == 'MeName', 'self display name')
+A.extras.slots['88'] = 1
+assert(CommonHelper.GetPlayerNickName(0, 88, 'Opp', 0, 0) == '领头的羊', 'preset opponent name')
+UnityEngine.Time.realtimeSinceStartup = UnityEngine.Time.realtimeSinceStartup + 2
+A.autoTick()
+local state = Json.decode(files['/auto-test/riichi_auto_state.json'] or '{}')
+assert(type(state) == 'table' and state.safe == true, 'state file reports safe lobby')
+
+print('Lua unattended adapter checks passed: 18')

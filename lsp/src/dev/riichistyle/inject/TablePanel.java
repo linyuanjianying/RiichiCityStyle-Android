@@ -5,6 +5,7 @@ import android.content.res.ColorStateList;
 import android.graphics.*;
 import android.graphics.drawable.*;
 import android.os.*;
+import android.text.*;
 import android.view.*;
 import android.widget.*;
 import java.util.ArrayList;
@@ -172,7 +173,7 @@ final class TablePanel {
         hide.setTextSize(22); hide.setContentDescription("收起面板");
         paint(hide, Color.TRANSPARENT, WHITE, 12, 0);
         header.addView(hide, dp(48), dp(48));
-        tabs = segments(root, new String[]{"控制", "状态", "设置"}, 0, true, this::show);
+        tabs = segments(root, new String[]{"控制", "状态", "设置", "更多"}, 0, true, this::show);
         scroll = new ScrollView(a);
         scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.setVerticalScrollBarEnabled(true);
@@ -199,7 +200,8 @@ final class TablePanel {
         refreshers.clear();
         body.removeAllViews();
         select(tabs, next, true);
-        if (next == 0) controls(); else if (next == 1) status(); else settings();
+        if (next == 0) controls(); else if (next == 1) status();
+        else if (next == 2) settings(); else more();
         scroll.scrollTo(0, 0);
     }
 
@@ -413,5 +415,149 @@ final class TablePanel {
         }), 8, false);
         add(body, label("延迟、随机性和定时用于无人值守。关闭开关或离开游戏即停止。", 12, MUTED, false), 10, false);
     }
+    private interface SaveText { void save(String value); }
+
+    private void editText(String title, String initial, final SaveText save) {
+        final EditText input = new EditText(a);
+        input.setSingleLine(true);
+        input.setText(initial == null ? "" : initial);
+        input.setSelection(input.length());
+        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)});
+        FrameLayout box = new FrameLayout(a);
+        int pad = dp(18);
+        box.setPadding(pad, dp(8), pad, 0);
+        box.addView(input, new FrameLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(a).setTitle(title).setView(box)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("保存", (dialog, which) -> {
+                    save.save(input.getText().toString());
+                    show(3);
+                }).show();
+    }
+
+    private int opponentModeIndex() {
+        if ("preset".equals(s.opponentMode)) return 1;
+        if ("custom".equals(s.opponentMode)) return 2;
+        return 0;
+    }
+
+    private void more() {
+        toggleCard("推荐番点", "牌桌显示推荐切牌概率与听牌番点",
+                new Flag() {
+                    public boolean on() { return s.scoreHud; }
+                    public void set(boolean on) { s.setScoreHud(on); }
+                });
+        toggleCard("隐藏把手", "只隐藏图案，原位置仍可点击打开与拖动",
+                new Flag() {
+                    public boolean on() { return s.hideHandle; }
+                    public void set(boolean on) { s.setHideHandle(on); }
+                });
+
+        LinearLayout naming = card();
+        add(naming, label("对手昵称", 14, WHITE, true), 0, false);
+        segments(naming, new String[]{"正常", "预设昵称", "自定义"}, opponentModeIndex(), false,
+                new Pick() {
+                    public void set(int index) {
+                        s.setOpponentMode(index == 0 ? "normal" : index == 1 ? "preset" : "custom");
+                        show(3);
+                    }
+                });
+        String modeNote;
+        if ("preset".equals(s.opponentMode)) {
+            modeNote = "左家 领头的羊 · 对家 镇山的虎 · 右家 远见的鹰\n三麻只用左家与右家两格；仅本地显示，不修改通信。";
+        } else if ("custom".equals(s.opponentMode)) {
+            modeNote = "点击座位编辑昵称，留空则保留服务器原名。三麻只用左家与右家两格。";
+        } else {
+            modeNote = "保留服务器昵称。改名只在本地显示，不修改通信或账号资料。";
+        }
+        TextView note = label(modeNote, 11, MUTED, false);
+        note.setLineSpacing(dp(1), 1f);
+        add(naming, note, 5, false);
+        if ("custom".equals(s.opponentMode)) {
+            final String[] seats = {"左家", "对家", "右家"};
+            for (int i = 0; i < seats.length; i++) {
+                final int index = i;
+                String value = s.opponentNames[i];
+                String label = seats[i] + "：" + (value.isEmpty() ? "留空 · 保留原名" : value);
+                add(naming, control(label, false, () -> editText(
+                        "编辑" + seats[index] + "昵称", s.opponentNames[index],
+                        value2 -> s.setOpponentName(index, value2))), 6, false);
+            }
+        }
+
+        LinearLayout me = card();
+        add(me, label("自己的昵称", 14, WHITE, true), 0, false);
+        TextView mine = label(s.selfName.isEmpty() ? "未设置 · 显示原昵称" : s.selfName,
+                13, GOLD, true);
+        add(me, mine, 4, false);
+        LinearLayout meRow = group(true);
+        add(me, meRow, 6, false);
+        add(meRow, control("编辑", true, () -> editText("编辑自己的昵称",
+                s.selfName, value -> s.setSelfName(value))), 0, true);
+        add(meRow, control("恢复原昵称", false, () -> {
+            s.setSelfName("");
+            show(3);
+        }), 8, true);
+        add(me, label("仅在本机显示，不修改服务器账号昵称。", 11, MUTED, false), 5, false);
+
+        LinearLayout exit = card();
+        add(exit, label("定时退出游戏", 14, WHITE, true), 0, false);
+        TextView exitState = label(s.timedExitReport(), 13, GOLD, true);
+        add(exit, exitState, 4, false);
+        refreshers.add(() -> {
+            String next = s.timedExitReport();
+            if (!next.equals(String.valueOf(exitState.getText()))) exitState.setText(next);
+        });
+        final boolean running = s.exitDeadline != 0 || s.exitDue;
+        LinearLayout exitRow = group(true);
+        add(exit, exitRow, 6, false);
+        final EditText hours = exitField(s.exitHours, 2, true);
+        final EditText minutes = exitField(s.exitMinutes, 2, true);
+        add(exitRow, label("时", 12, MUTED, false), 0, false);
+        add(exitRow, hours, 4, true);
+        add(exitRow, label("分", 12, MUTED, false), 6, false);
+        add(exitRow, minutes, 4, true);
+        add(exit, control(running ? "停止定时退出" : "开始定时退出", true, () -> {
+            if (s.exitDeadline != 0 || s.exitDue) {
+                s.stopTimedExit();
+                show(3);
+                return;
+            }
+            int h = parseSmall(hours, 99), m = parseSmall(minutes, 59);
+            s.startTimedExit(h, m);
+            show(3);
+        }), 6, false);
+        add(exit, label("到点立即停止自动下一局；仍在牌局中则等本场结束或回到大厅后退出游戏。重启游戏后不会自动启用。",
+                11, MUTED, false), 5, false);
+
+        add(body, label("昵称、隐藏把手与定时退出会即时保存。\n三麻/四麻模型仍在「模块首页」导入与切换。",
+                12, MUTED, false), 8, false);
+    }
+
+    private EditText exitField(int value, int max, boolean enabled) {
+        EditText input = new EditText(a);
+        input.setText(String.valueOf(value));
+        input.setTextSize(15);
+        input.setTextColor(WHITE);
+        input.setSingleLine(true);
+        input.setGravity(Gravity.CENTER);
+        input.setInputType(InputType.TYPE_CLASS_NUMBER);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(String.valueOf(max).length())});
+        input.setEnabled(enabled);
+        input.setBackground(shape(TRACK, 10, EDGE));
+        input.setPadding(dp(6), dp(6), dp(6), dp(6));
+        return input;
+    }
+
+    private int parseSmall(EditText field, int max) {
+        try {
+            int value = Integer.parseInt(field.getText().toString().trim());
+            return Math.max(0, Math.min(max, value));
+        } catch (RuntimeException invalid) {
+            return 0;
+        }
+    }
+
     private String duration() { return s.minutes == 0 ? "不限时" : s.minutes + " 分钟"; }
 }

@@ -31,6 +31,8 @@ final class SideHandleView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path chevron = new Path();
     private boolean dockRight;
+    /** Skip only the artwork; the 48x80dp touch target and gesture exclusion stay. */
+    private boolean concealed;
     private int stateColor = STATE_AMBER;
 
     SideHandleView(Context context) {
@@ -75,6 +77,14 @@ final class SideHandleView extends View {
 
     boolean dockRight() { return dockRight; }
 
+    void setConcealed(boolean value) {
+        if (concealed == value) return;
+        concealed = value;
+        invalidate();
+    }
+
+    boolean concealed() { return concealed; }
+
     void setStateColor(int color) {
         if (stateColor == color) return;
         stateColor = color;
@@ -100,6 +110,7 @@ final class SideHandleView extends View {
 
     @Override protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        if (concealed) return;
         int width = getWidth(), height = getHeight();
         if (width <= 0 || height <= 0) return;
         Context context = getContext();
