@@ -572,7 +572,8 @@ local function autoPaths()
     end
     if not base then return nil end
     return base .. '/riichi_auto_cmd.json', base .. '/riichi_auto_ack.json',
-            base .. '/riichi_auto_coords.json'
+            base .. '/riichi_auto_coords.json', base .. '/riichi_auto_next.json',
+            base .. '/riichi_auto_next_status.json'
 end
 local function autoRead(path)
     local ok, value = pcall(function() return csharp.System.IO.File.ReadAllText(path) end)
@@ -835,6 +836,258 @@ local function autoReportCoords()
         end
     end
 end
+
+-- ----------------------------------------------------------- auto next round
+-- 大厅自动下一局：在结算界面确认并回到大厅后，按模块设置打开段位场匹配
+-- 界面，选择人数（四人/三人）、场次（新星/霞月/炎阳/银河）与东风/半庄，
+-- 然后调用游戏自己的开始匹配入口。只调用游戏界面与模型接口，不改通信。
+local Next = {
+    enabled = false, players = 4, stage = 1, round = 1,
+    readAt = -9, actAt = -9, reqAt = -9, startAt = -9, statusAt = -9,
+    lastStatus = '', lastAction = '',
+}
+A.autoNext = Next
+local NEXT_STAGE_NAMES = { [1] = '新星', [2] = '霞月', [3] = '炎阳', [4] = '银河' }
+local NEXT_ROUND_NAMES = { [1] = '东风战', [2] = '半庄战' }
+local NEXT_CONFIRM_TEXT = {
+    ['确定'] = true, ['确认'] = true, ['好的'] = true, ['知道了'] = true,
+    ['继续'] = true, ['关闭'] = true, ['收下'] = true, ['领取'] = true,
+    ['明白'] = true, ['我明白了'] = true, ['下一步'] = true,
+    ['返回大厅'] = true, ['确认退出'] = true, ['跳过'] = true,
+    ['OK'] = true, ['Ok'] = true, ['ok'] = true,
+}
+local function nextStatus(text)
+    local now = Auto.now and Auto.now() or os.time()
+    if text == Next.lastStatus and now - (Next.statusAt or -9) < 2 then return end
+    Next.lastStatus = text
+    Next.statusAt = now
+    local path = select(5, autoPaths())
+    if not path then return end
+    local json = codec(); if not json then return end
+    local ok, data = pcall(json.encode, { text = text, at = os.time() })
+    if ok then autoWrite(path, data) end
+end
+local function nextRead(now)
+    if now - (Next.readAt or -9) < 0.35 then return end
+    Next.readAt = now
+    local path = select(4, autoPaths())
+    if not path then return end
+    local text = autoRead(path)
+    local cfg = nil
+    if text and text ~= '' then
+        local json = codec()
+        if json then
+            local ok, data = pcall(json.decode, text)
+            if ok and type(data) == 'table' then cfg = data end
+        end
+    end
+    if not cfg then Next.enabled = false; return end
+    Next.enabled = cfg.enabled == true
+    local players = tonumber(cfg.players)
+    if players == 3 or players == 4 then Next.players = players end
+    local stage = tonumber(cfg.stage)
+    if stage and stage >= 1 and stage <= 4 then Next.stage = math.floor(stage) end
+    local round = tonumber(cfg.round)
+    if round == 1 or round == 2 then Next.round = math.floor(round) end
+end
+local function nextView(def)
+    if not def or not (UIHelper and UIViewDef and UIHelper.IsViewShow) then return nil end
+    local ok, shown = pcall(function() return UIHelper.IsViewShow(def) end)
+    if not ok or not shown then return nil end
+    local okView, view = pcall(function() return UIHelper.FindView(def) end)
+    if okView and view then return view end
+    return true
+end
+local function nextInvoke(def, method)
+    local view = nextView(def)
+    if view == nil or view == true then return false end
+    local fn = view[method]
+    if type(fn) ~= 'function' then return false end
+    local ok = pcall(fn, view)
+    return ok
+end
+local function nextClickConfirmIn(root)
+    if not root then return false end
+    local ok, clicked = pcall(function()
+        if not (UnityEngine and UnityEngine.UI and typeof) then return false end
+        local buttons = root:GetComponentsInChildren(typeof(UnityEngine.UI.Button), true)
+        if not buttons then return false end
+        local textType = typeof(UnityEngine.UI.Text)
+        for i = 0, buttons.Length - 1 do
+            local btn = buttons[i]
+            if btn and btn.interactable ~= false then
+                local go = btn.gameObject
+                if go and go.activeInHierarchy then
+                    local texts = go:GetComponentsInChildren(textType, true)
+                    local hit = false
+                    if texts then
+                        for j = 0, texts.Length - 1 do
+                            local t = texts[j]
+                            local s = (t and t.text) or ''
+                            s = string.gsub(s, '^%s*(.-)%s*$', '%1')
+                            if NEXT_CONFIRM_TEXT[s] then hit = true; break end
+                        end
+                    end
+                    if hit then
+                        btn.onClick:Invoke()
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end)
+    return ok and clicked == true
+end
+local function nextClickViewConfirm(def)
+    local view = nextView(def)
+    if view == nil then return false end
+    if view == true then return false end
+    local root = view.ViewGo or view.viewGo or view.gameObject
+    if root and nextClickConfirmIn(root) then return true end
+    for _, name in ipairs({ 'OnClickOkBtn', 'OnClickOk', 'OnClickClose', 'OnClickExit' }) do
+        if type(view[name]) == 'function' then
+            if pcall(view[name], view) then return true end
+        end
+    end
+    return false
+end
+local function nextRoom(now)
+    if not (UIHelper and UIViewDef) then return end
+    if now - (Next.actAt or -9) < 0.9 then return end
+    local cases = {
+        { 'GameResultScore', 'OnClickOkBtn', '确认 · 点棒结算' },
+        { 'GameResultSingle', 'OnClickOkBtn', '确认 · 单局结算' },
+        { 'GameResultLiuJu', 'OnClickOkBtn', '确认 · 流局结算' },
+        { 'GameResultVote', 'OnClickOkBtn', '确认 · 投票结束' },
+        { 'GameResultFinal', 'OnClickExit', '确认 · 终局结算' },
+    }
+    for _, item in ipairs(cases) do
+        local def = UIViewDef[item[1]]
+        if def and nextInvoke(def, item[2]) then
+            Next.actAt = now
+            nextStatus(item[3])
+            return
+        end
+    end
+end
+local function nextShowList()
+    if not (GameModules and GameModules.UIMgr and GameModules.UIMgr.GetShowedView) then return '' end
+    local ok, showeds = pcall(function() return GameModules.UIMgr:GetShowedView() end)
+    if not ok or type(showeds) ~= 'table' then return '' end
+    local names = {}
+    for name, v in pairs(showeds) do
+        local okShown, isShown = pcall(function() return v:IsShowed() end)
+        if okShown and isShown then names[#names + 1] = tostring(name) end
+    end
+    return table.concat(names, ',')
+end
+local function nextHall(now)
+    local lobby = nil
+    pcall(function() lobby = GameModules.ModelMgr:GetModel(EModelType.Lobby) end)
+    if not lobby then nextStatus('等待大厅数据'); return end
+    local matching = false
+    if lobby.IsMatching then pcall(function() matching = lobby:IsMatching() end) end
+    if matching then nextStatus('匹配中 · 等待对局'); return end
+    -- 1. 主动确认阻挡大厅的弹窗（段位升级、奖励、提示等）。
+    if UIHelper and UIViewDef and now - (Next.actAt or -9) >= 0.8 then
+        for _, pair in ipairs({
+            { 'StageUpgrade', 'OnClickOkBtn', '确认 · 段位升级' },
+            { 'LeisureStageUpgrade', 'OnClickOkBtn', '确认 · 休闲段位升级' },
+        }) do
+            local def = UIViewDef[pair[1]]
+            if def and nextInvoke(def, pair[2]) then
+                Next.actAt = now; nextStatus(pair[3]); return
+            end
+        end
+        for _, key in ipairs({ 'Reward', 'Prompt', 'CommonConfirm', 'NormalTip' }) do
+            local def = UIViewDef[key]
+            if def and nextView(def) ~= nil and nextClickViewConfirm(def) then
+                Next.actAt = now; nextStatus('确认 · 弹窗'); return
+            end
+        end
+    end
+    -- 2. 段位匹配界面数据与开始匹配。
+    local classes = nil
+    if lobby.GetStageClassifies then
+        local ok, value = pcall(function() return lobby:GetStageClassifies() end)
+        if ok then classes = value end
+    end
+    if not classes or #classes == 0 then
+        if now - (Next.reqAt or -9) >= 3 then
+            Next.reqAt = now
+            pcall(function() lobby:readStageClassifies(true) end)
+        end
+        nextStatus('读取段位场数据' .. (nextShowList() ~= '' and (' · ' .. nextShowList()) or ''))
+        return
+    end
+    local target = nil
+    for _, data in ipairs(classes) do
+        if tonumber(data.playerCount) == Next.players
+                and tonumber(data.stageType) == Next.stage
+                and tonumber(data.round) == Next.round then
+            target = data; break
+        end
+    end
+    if not target then nextStatus('未找到所选场次'); return end
+    if target.isLock then nextStatus('所选场次未解锁'); return end
+    local classifyID = tonumber(target.id)
+    if not classifyID then nextStatus('场次数据无效'); return end
+    if now - (Next.startAt or -9) < 4 then
+        nextStatus('已请求开始匹配 · 等待服务器'); return
+    end
+    if now - (Next.actAt or -9) < 0.9 then return end
+    local view = nil
+    if UIHelper and UIViewDef and UIHelper.IsViewShow then
+        local okShow, shown = pcall(function() return UIHelper.IsViewShow(UIViewDef.Matching) end)
+        if okShow and shown then
+            local okView, value = pcall(function() return UIHelper.FindView(UIViewDef.Matching) end)
+            if okView then view = value end
+        end
+    end
+    if view and type(view) == 'table' then
+        local tabIdx = Next.players == 4 and 1 or 2
+        if view.select_tab_idx ~= tabIdx and type(view.OnTabChange) == 'function' then
+            pcall(view.OnTabChange, view, tabIdx, view.select_tab_idx)
+        end
+    end
+    local cfgIdx = (Next.stage - 1) * 2 + Next.round
+    local started = false
+    if view and type(view) == 'table' and type(view.InnerOnClickMathItem) == 'function' then
+        local ok = pcall(view.InnerOnClickMathItem, view,
+                { stageType = Next.stage, round = Next.round }, target, cfgIdx, Next.players)
+        started = ok
+    end
+    if not started then
+        local ok = pcall(function() lobby:startStage(classifyID) end)
+        started = ok
+    end
+    Next.actAt = now
+    if started then
+        Next.startAt = now
+        nextStatus(string.format('开始匹配 · %s · %d 人 · %s',
+                NEXT_STAGE_NAMES[Next.stage], Next.players, NEXT_ROUND_NAMES[Next.round]))
+    else
+        nextStatus('开始匹配失败')
+    end
+end
+local function autoNextTick()
+    local now = Auto.now and Auto.now() or os.time()
+    nextRead(now)
+    if not Next.enabled then
+        if Next.lastStatus ~= '' then nextStatus('自动下一局已关闭') end
+        return
+    end
+    local ptype = nil
+    local ok, value = pcall(function() return GameModules.ProceMgr:GetCurrProceType() end)
+    if ok then ptype = value end
+    if ptype == nil then return end
+    if ptype == EProceStateType.Hall then
+        nextHall(now)
+    elseif ptype == EProceStateType.NormalRoom then
+        nextRoom(now)
+    end
+end
 local function autoTick()
     if not autoEnsure() then return end
     local now = Auto.now()
@@ -844,6 +1097,7 @@ local function autoTick()
         Auto.lastCoordAt = now
         pcall(autoReportCoords)
     end
+    pcall(autoNextTick)
     local cmdPath = autoPaths()
     if not cmdPath then return end
     local text = autoRead(cmdPath)

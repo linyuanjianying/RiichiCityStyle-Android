@@ -249,4 +249,73 @@ local ab = withActions.actions[1]
 assert(ab.idx == 2 and math.abs(ab.nx - 0.5) < 0.001 and math.abs(ab.ny - (1 - 620 / 1080)) < 0.002,
   'action button top coord ' .. tostring(ab.idx) .. ' ' .. tostring(ab.nx) .. ' ' .. tostring(ab.ny))
 
-print('Lua unattended adapter checks passed: 10')
+
+-- 11. Auto-next reads the configured stage and calls the game's startStage.
+EModelType.Lobby = 'lobby'
+EProceStateType = { Hall = 'hall', NormalRoom = 'normal_room' }
+local startedStages = {}
+local lobbyFake = {
+  IsMatching = function() return false end,
+  GetStageClassifies = function() return {
+    { id = 41, playerCount = 4, stageType = 1, round = 1, isLock = false },
+    { id = 42, playerCount = 4, stageType = 1, round = 2, isLock = false },
+    { id = 43, playerCount = 3, stageType = 2, round = 2, isLock = false },
+  } end,
+  startStage = function(self, id) startedStages[#startedStages + 1] = id end,
+  readStageClassifies = function() end,
+}
+local baseGetModel = GameModules.ModelMgr.GetModel
+GameModules.ModelMgr.GetModel = function(self, kind)
+  if kind == EModelType.Lobby then return lobbyFake end
+  return baseGetModel(self, kind)
+end
+local currentProce = EProceStateType.Hall
+GameModules.ProceMgr.GetCurrProceType = function() return currentProce end
+files[cmdPath] = nil
+local nextCfgPath = '/auto-test/riichi_auto_next.json'
+local nextStatusPath = '/auto-test/riichi_auto_next_status.json'
+files[nextCfgPath] = Json.encode({ enabled = true, players = 4, stage = 1, round = 2 })
+UnityEngine.Time.realtimeSinceStartup = UnityEngine.Time.realtimeSinceStartup + 2
+A.autoTick()
+assert(#startedStages == 1 and startedStages[1] == 42,
+  'auto-next starts configured stage ' .. tostring(startedStages[1]))
+local st = Json.decode(files[nextStatusPath])
+assert(type(st) == 'table' and string.find(st.text, '开始匹配', 1, true),
+  'auto-next status ' .. tostring(st and st.text))
+
+-- 12. Changing the choice picks the matching 3-player stage after cooldown.
+files[nextCfgPath] = Json.encode({ enabled = true, players = 3, stage = 2, round = 2 })
+UnityEngine.Time.realtimeSinceStartup = UnityEngine.Time.realtimeSinceStartup + 5
+A.autoTick()
+assert(#startedStages == 2 and startedStages[2] == 43,
+  'auto-next picks 3p stage ' .. tostring(startedStages[2]))
+
+-- 13. Auto-next confirms the game's single-round result view in NormalRoom.
+currentProce = EProceStateType.NormalRoom
+local clicked = 0
+local shown = {}
+UIHelper.IsViewShow = function(def) return shown[def] == true end
+local singleView = { OnClickOkBtn = function(self) clicked = clicked + 1 end }
+local baseFind = UIHelper.FindView
+UIHelper.FindView = function(def)
+  if def == 'GameResultSingle' then return singleView end
+  return baseFind(def)
+end
+UIViewDef.GameResultSingle = 'GameResultSingle'
+shown['GameResultSingle'] = true
+UnityEngine.Time.realtimeSinceStartup = UnityEngine.Time.realtimeSinceStartup + 5
+A.autoTick()
+assert(clicked == 1, 'auto-next clicks single result ok ' .. tostring(clicked))
+
+-- 14. Disabling the switch stops all hall/result input.
+shown['GameResultSingle'] = false
+currentProce = EProceStateType.Hall
+files[nextCfgPath] = Json.encode({ enabled = false, players = 4, stage = 1, round = 2 })
+UnityEngine.Time.realtimeSinceStartup = UnityEngine.Time.realtimeSinceStartup + 5
+A.autoTick()
+assert(#startedStages == 2, 'disabled auto-next must not start stages')
+local off = Json.decode(files[nextStatusPath])
+assert(type(off) == 'table' and string.find(off.text, '已关闭', 1, true),
+  'auto-next off status ' .. tostring(off and off.text))
+
+print('Lua unattended adapter checks passed: 14')

@@ -85,6 +85,9 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
         float handleFrac;
         long deadline, seenGeneration = -1, handledTipRevision = -1;
         final Unattended auto;
+        final File nextFile, nextStatusFile;
+        boolean nextOn;
+        int nextPlayers = 4, nextStage = 1, nextRound = 1;
         final TileHintOverlay hints;
         List<TablePolicy.Recommendation> currentHints = Collections.emptyList();
         List<TablePolicy.ActionHint> currentActionHints = Collections.emptyList();
@@ -117,6 +120,13 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
             File filesDir = external != null ? external : host.getFilesDir();
             auto = new Unattended(filesDir);
             auto.delayMin = low; auto.delayMax = high; auto.randomLevel = randomLevel;
+            nextFile = new File(filesDir, "riichi_auto_next.json");
+            nextStatusFile = new File(filesDir, "riichi_auto_next_status.json");
+            nextOn = prefs.getBoolean("nextOn", false);
+            nextPlayers = prefs.getInt("nextPlayers", 4) == 3 ? 3 : 4;
+            nextStage = Math.max(1, Math.min(4, prefs.getInt("nextStage", 1)));
+            nextRound = prefs.getInt("nextRound", 1) == 2 ? 2 : 1;
+            writeNext();
             overlay = new FrameLayout(host);
             overlay.setClipChildren(false);
             hints = new TileHintOverlay(host, overlay, new File(filesDir, "riichi_auto_coords.json"));
@@ -188,8 +198,74 @@ final class TableWindow implements Application.ActivityLifecycleCallbacks {
 
         void attach() {
             root.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
+            writeNext();
             live.open();
             ui.post(tick);
+        }
+
+        /** Writes the auto-next configuration for the in-game Lua adapter. */
+        void writeNext() {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject();
+                o.put("enabled", nextOn);
+                o.put("players", nextPlayers);
+                o.put("stage", nextStage);
+                o.put("round", nextRound);
+                o.put("seq", System.currentTimeMillis());
+                byte[] data = o.toString().getBytes("UTF-8");
+                java.io.FileOutputStream out = new java.io.FileOutputStream(nextFile);
+                try { out.write(data); } finally { out.close(); }
+            } catch (Exception ignored) { }
+        }
+
+        void saveNext() {
+            prefs.edit().putBoolean("nextOn", nextOn).putInt("nextPlayers", nextPlayers)
+                    .putInt("nextStage", nextStage).putInt("nextRound", nextRound).apply();
+            writeNext();
+        }
+
+        void setNextOn(boolean on) {
+            if (nextOn == on) return;
+            nextOn = on;
+            saveNext();
+            last = on ? "自动下一局已开启" : "自动下一局已关闭";
+        }
+
+        void setNextChoice(int players, int stage, int round) {
+            if (players != 3 && players != 4) return;
+            if (stage < 1 || stage > 4) return;
+            if (round != 1 && round != 2) return;
+            if (players == nextPlayers && stage == nextStage && round == nextRound) return;
+            nextPlayers = players; nextStage = stage; nextRound = round;
+            saveNext();
+        }
+
+        String nextStatusReport() {
+            String names = nextStageName(nextStage) + " · " + (nextPlayers == 3 ? "三麻" : "四麻")
+                    + " · " + (nextRound == 2 ? "半庄战" : "东风战");
+            if (!nextOn) return "未开启（" + names + "）";
+            try {
+                byte[] buf = new byte[1024];
+                int n = 0;
+                java.io.FileInputStream in = new java.io.FileInputStream(nextStatusFile);
+                try {
+                    int r;
+                    while (n < buf.length && (r = in.read(buf, n, buf.length - n)) > 0) n += r;
+                } finally { in.close(); }
+                org.json.JSONObject o = new org.json.JSONObject(new String(buf, 0, n, "UTF-8"));
+                String text = o.optString("text", "");
+                if (!text.isEmpty()) return text + "（" + names + "）";
+            } catch (Exception | LinkageError ignored) { }
+            return "已开启 · 等待结算或大厅（" + names + "）";
+        }
+
+        String nextStageName(int stage) {
+            switch (stage) {
+                case 2: return "霞月场";
+                case 3: return "炎阳场";
+                case 4: return "银河场";
+                default: return "新星场";
+            }
         }
 
         void close() {

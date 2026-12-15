@@ -260,7 +260,28 @@ final class TablePanel {
                     public boolean on() { return s.auto.enabled(); }
                     public void set(boolean on) { s.setUnattended(on); }
                 });
-        TextView note = label("自动确认当前牌局并调用对应模型\n三麻/四麻模型请在「模块首页」导入与切换\n出牌提示与无人值守可同时开启 · 仅练习桌使用", 12, MUTED, false);
+        toggleCard("自动下一局", "结算确认回大厅后，按下方场次自动开始段位匹配",
+                new Flag() {
+                    public boolean on() { return s.nextOn; }
+                    public void set(boolean on) { s.setNextOn(on); }
+                });
+        LinearLayout next = card();
+        add(next, label("自动下一局 · 段位场次", 12, GOLD, true), 0, false);
+        segments(next, new String[]{"四人", "三人"}, s.nextPlayers == 3 ? 1 : 0, false,
+                new Pick() { public void set(int index) {
+                    s.setNextChoice(index == 0 ? 4 : 3, s.nextStage, s.nextRound);
+                } });
+        segments(next, new String[]{"新星", "霞月", "炎阳", "银河"}, s.nextStage - 1, false,
+                new Pick() { public void set(int index) {
+                    s.setNextChoice(s.nextPlayers, index + 1, s.nextRound);
+                } });
+        segments(next, new String[]{"东风战", "半庄战"}, s.nextRound - 1, false,
+                new Pick() { public void set(int index) {
+                    s.setNextChoice(s.nextPlayers, s.nextStage, index + 1);
+                } });
+        TextView nnext = label("自动确认结算、段位升级与奖励弹窗，回到大厅后按所选人数、场次和东风/半庄开始匹配；不修改通信。", 11, MUTED, false);
+        add(next, nnext, 5, false);
+        TextView note = label("自动确认当前牌局并调用对应模型\n三麻/四麻模型请在「模块首页」导入与切换\n出牌提示、无人值守与自动下一局可同时开启 · 仅练习桌使用", 12, MUTED, false);
         note.setGravity(Gravity.CENTER);
         add(body, note, 8, false);
     }
@@ -274,6 +295,7 @@ final class TablePanel {
             return s.frameReport;
         });
         detail("无人值守状态", () -> s.auto.status() + (s.auto.note().isEmpty() ? "" : "\n" + s.auto.note()));
+        detail("自动下一局", () -> s.nextStatusReport());
         final String stop = s.log.lastStop();
         if (!stop.isEmpty()) detail("最近一次停止原因", stop);
         detail("上次建议", () -> s.recommendation.equals("尚无手牌推荐") ? "尚无手牌推荐" : s.recommendation + (s.frameReport.isEmpty() ? "" : "\n" + s.frameReport));

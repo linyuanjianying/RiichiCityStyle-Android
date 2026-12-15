@@ -24,7 +24,7 @@ def cert(path):
 
 
 badging = info.read_text()
-require("package: name='dev.riichistyle.inject' versionCode='29' versionName='0.1.3-lsp.29'" in badging, 'wrong APK metadata')
+require("package: name='dev.riichistyle.inject' versionCode='30' versionName='0.1.3-lsp.30'" in badging, 'wrong APK metadata')
 require("launchable-activity: name='dev.riichistyle.inject.StatusActivity'" in badging, 'status activity')
 with zipfile.ZipFile(apk) as z:
     names = z.namelist()
@@ -49,11 +49,11 @@ with zipfile.ZipFile(apk) as z:
     require(len(all_dex) >= len(dex), 'dex present')
     for fixture in (b'Ldev/riichistyle/inject/WindowTest;', b'Lcom/happywoods/riichicity/GameMainActivity;', b'simulated missing content'):
         require(fixture not in all_dex, 'test fixture in APK')
-    require(dex.startswith(b'dex\n') and b'0.1.3-lsp.29' in all_dex, 'DEX/version')
+    require(dex.startswith(b'dex\n') and b'0.1.3-lsp.30' in all_dex, 'DEX/version')
     for obsolete in ('单步','连续练习','开始连续','练习切牌','校准','双标记','录入牌面','rc-table-','quickDraft','读取手牌','只看建议','启动无人值守','确认开始','Ldev/riichistyle/inject/ActionPlan;',
                      'Ldev/riichistyle/inject/TableVision$Marker;', 'Ldev/riichistyle/inject/TableWindow$Calibration;'):
         require(obsolete.encode() not in all_dex, 'obsolete control: ' + obsolete)
-    for current in ('控制','状态','设置','出牌提示','无人值守','自动识别','定时停止','详细日志','复制日志','当前可操作状态','当前结构化牌局','无人值守状态','操作延迟','训练随机性','实时协议数据','西风','红中'):
+    for current in ('控制','状态','设置','出牌提示','无人值守','自动识别','定时停止','详细日志','复制日志','当前可操作状态','当前结构化牌局','无人值守状态','操作延迟','训练随机性','实时协议数据','西风','红中','自动下一局','段位场次','新星','霞月','炎阳','银河','东风战','半庄战'):
         require(current.encode() in all_dex, 'panel control: ' + current)
     print('Panel controls and absence of legacy editor PASS')
     for name in ('inject/ModuleEntry', 'inject/RunLog', 'inject/ExitHistory', 'inject/ExitSummary', 'inject/TablePanel', 'inject/TableWindow', 'inject/TurnGate',

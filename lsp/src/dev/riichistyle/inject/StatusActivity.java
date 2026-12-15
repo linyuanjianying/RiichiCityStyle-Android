@@ -387,7 +387,7 @@ public final class StatusActivity extends Activity {
 
         LinearLayout guideCard = card(body, Color.WHITE);
         text(guideCard, "游戏内助手", 18, INK, 0, true);
-        text(guideCard, "在 LSPosed 中启用模块并选择麻雀一番街，重启游戏。进入允许使用助手的练习桌，点屏幕侧边的把手打开菜单，开启「出牌提示」或「无人值守」；三麻/四麻牌桌与对应模型会自动识别。", 14, MUTED, 8, false);
+        text(guideCard, "在 LSPosed 中启用模块并选择麻雀一番街，重启游戏。进入允许使用助手的练习桌，点屏幕侧边的把手打开菜单，开启「出牌提示」或「无人值守」；三麻/四麻牌桌与对应模型会自动识别。「自动下一局」会按所选场次在结算后自动回大厅并开始段位匹配。", 14, MUTED, 8, false);
         setContentView(scroll);
         refreshStatus();
     }
