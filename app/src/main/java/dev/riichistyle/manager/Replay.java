@@ -266,6 +266,8 @@ public final class Replay {
 
         void event(JSONObject e, String type, List<Replay> out, boolean responses) throws Exception {
             if (type.equals("hora") || type.equals("ryukyoku")) {
+                if (!ended && active == 0 && drawn && type.equals("hora") && e.has("actor") && e.has("target")
+                        && seat(e.getInt("actor")) == 0 && seat(e.getInt("target")) == 0) record("自摸", -1);
                 // Keep the offer through consecutive hora records (double/triple ron).
                 if (offer != null && type.equals("hora") && e.has("actor") && e.has("target")
                         && seat(e.getInt("target")) == offer.offeredBy) {
@@ -325,6 +327,9 @@ public final class Replay {
                     visible.add(t);
                 } else {
                     check(!accepted[a], "立直后手切");
+                    // A known hand discard cannot use the just-drawn physical tile.
+                    if (a == 0 && drawn && !unknown)
+                        check(hands[a].subList(0, hands[a].size() - 1).contains(t), "手切牌不在原手牌中");
                     expose(a, t);
                 }
                 if (a == 0) {
@@ -338,14 +343,17 @@ public final class Replay {
                 last = t;
                 next = (a + 1) % n;
                 active = -1;
-                if (responses && a != 0) {
+                // A passed win after riichi persists even when response frames are hidden.
+                if (a != 0 && (responses || (accepted[0] && !missedRon))) {
                     Replay frame = new Replay(this, a);
                     ResponseOptions options = new ResponseOptions(new Hand(frame), frame);
-                    if (options.relevant()) {
-                        check(out.size() < 2048, "牌谱局面过多");
+                    if (options.canRon || (responses && options.relevant())) {
                         offer = frame;
                         offeredWin = options.canRon;
-                        out.add(frame);
+                        if (responses) {
+                            check(out.size() < 2048, "牌谱局面过多");
+                            out.add(frame);
+                        }
                     }
                 }
                 return;

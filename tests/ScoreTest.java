@@ -76,6 +76,22 @@ public final class ScoreTest {
         check(frames.get(1).actual().equals("加杠") && frames.get(2).actual().isEmpty(),"kakan timing");
         expect(calc("123m789s55522z",0,2,false,false,before),2,30,2000);
         expect(calc("123m789s55522z",0,2,false,false,after),2,40,2600);
+        String triple=TurnTest.startWith(4,"1m 2m 3m 4p 5p 6p 7s 8s 9s E E E N","E")
+                +"{'type':'pon','actor':1,'target':0,'pai':'E','consumed':['E','E']}\n";
+        Hand afterPon=new Hand(ReplayTest.load(triple).get(0));
+        for(Hand.Choice choice:afterPon.choices)if(choice.tile==30)
+            check(choice.shanten>0 && !choice.improves.contains(27),"cannot wait on a fifth East");
+        for(String triplet:new String[]{"4m","P"}){
+            String game=TurnTest.startWith(4,"1m 2m 3m 4p 5p 6p 7s 8s E E N "+triplet+" "+triplet,triplet)
+                +"{'type':'pon','actor':1,'target':0,'pai':'"+triplet+"','consumed':['"+triplet+"','"+triplet+"']}\n"
+                +"{'type':'dahai','actor':1,'pai':'N','tsumogiri':false}\n";
+            for(int player:new int[]{2,3,0})game+=ReplayTest.draw(player,"?")+ReplayTest.cut(player,"W");
+            Replay frame=ReplayTest.load(game+ReplayTest.draw(1,"9s")).get(1);
+            Hand result=new Hand(frame);
+            if(triplet.equals("4m"))check(result.shanten==0 && !result.choices.isEmpty()
+                    && new ScoreCard(result,frame).render().contains("常规役种下无役"),"no yaku still needs discards");
+            else check(result.shanten==-1 && result.choices.isEmpty(),"white dragon tsumo");
+        }
         System.out.println("ScoreTest OK");
     }
 }

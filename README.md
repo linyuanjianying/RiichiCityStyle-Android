@@ -1,6 +1,6 @@
 # RiichiCityStyle Android 管理端与独立模块
 
-**换机接手**　先读[换机说明](HANDOFF.md)和[第 6 版任务清单](HANDOFF-LSP-V6-2026-12-14.md)。当前仓库包含管理器第 25 版与 LSP 第 6 版，两个目标可分别构建。
+**换机接手**　先读[换机说明](HANDOFF.md)和[第 6 版任务清单](HANDOFF-LSP-V6-2026-12-14.md)。当前仓库包含管理器第 25 版与 [LSP 第 36 版](lsp/README.md)，两个目标可分别构建；上面的第 6 版清单是历史交接记录。
 
 基于 [RiichiCityStyle v0.1.3](https://github.com/btlstar/RiichiCityStyle/tree/v0.1.3) 管理流程的 Java 原生移植。当前管理端版本 0.1.3-android.25，最低 Android 8.0，目标 Android 15。与上游项目及游戏官方无隶属关系。
 

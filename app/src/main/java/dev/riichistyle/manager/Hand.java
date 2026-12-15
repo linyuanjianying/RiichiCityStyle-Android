@@ -37,6 +37,9 @@ final class Hand {
     final int players,drawn,open,shanten;
     final int[] tiles=new int[34],red=new int[34],visible=new int[34],dora=new int[34];
     final List<Choice> choices=new ArrayList<>();
+    final boolean noStandardYaku;
+    private final int[] ownMelds;
+    private boolean drawable(int t){return allowed(t) && tiles[t]+(ownMelds==null?0:ownMelds[t])<4;}
     private final Map<Integer,Long> cache=new HashMap<>();
     static String name(int t){return (1+t%9)+String.valueOf(SUITS.charAt(t/9));}
     boolean allowed(int t){return players==4 || t==0 || t>=8;}
@@ -63,6 +66,7 @@ final class Hand {
     Hand(Replay r){this(r.players,r.hand,r.seen,r.dora,r);}
     private Hand(int n,String hand,String seen,String markers,Replay r){
         check(n==3||n==4,"人数须为三或四");players=n;
+        ownMelds=r==null?null:r.melds[0];
         boolean call=r!=null && r.afterCall;
         int last=parse(hand,tiles);parse(seen,null);parse(markers,dora);
         drawn=call || (r!=null && r.response())?-1:last;
@@ -71,8 +75,13 @@ final class Hand {
         check(indicators<=5,"宝牌指示牌最多五张");
         check(count>=1&&count<=14&&count%3!=0,"手牌请填 13 或 14 张，每副露一组少填 3 张");
         open=(14-count)/3;
+        boolean complete=count%3==2 && !call && distance()<0;
+        // A complete open shape can still require a discard. Situational yaku are outside this estimate.
+        noStandardYaku=complete && r!=null && open>0 && r.ownGroups.length==open
+                && new WaitScore(tiles,r.ownGroups,drawn,players,r.seatWind,r.roundWind,r.kita[0],
+                        Arrays.stream(red).sum(),dora,true,r.riichi[0]).evaluate().points==0;
         if(count%3==1)choices.add(new Choice(-1));
-        else if(call || distance()>=0)for(int i=0;i<34;i++)if(tiles[i]>0 && (!call || !r.forbidden(i))){
+        else if(!complete || noStandardYaku)for(int i=0;i<34;i++)if(tiles[i]>0 && (!call || !r.forbidden(i))){
             tiles[i]--; choices.add(new Choice(i));tiles[i]++;
         }
         check(!call || !choices.isEmpty(),"按标准食替规则没有可切牌");
@@ -87,13 +96,13 @@ final class Hand {
             int base=distance();
             int[] after=new int[34];
             boolean canWin=false;
-            for(int t=0;t<34;t++)if(allowed(t)&&tiles[t]<4){
+            for(int t=0;t<34;t++)if(drawable(t)){
                 tiles[t]++;after[t]=distance();tiles[t]--;
                 if(after[t]<0)canWin=true;
             }
             // A triplet plus a lone fourth copy cannot wait for a fifth.
             shanten=base==0 && !canWin?1:base;
-            for(int t=0;t<34;t++)if(allowed(t)&&tiles[t]<4 && after[t]<shanten){
+            for(int t=0;t<34;t++)if(drawable(t) && after[t]<shanten){
                 if(base!=shanten && !canReachAfter(t))continue;
                 improves.add(t);left+=4-visible[t];
             }
@@ -105,7 +114,7 @@ final class Hand {
                     tiles[d]--;
                     try{
                         if(distance()!=0)continue;
-                        for(int w=0;w<34;w++)if(allowed(w)&&tiles[w]<4){
+                        for(int w=0;w<34;w++)if(drawable(w)){
                             tiles[w]++;int s=distance();tiles[w]--;
                             if(s<0)return true;
                         }

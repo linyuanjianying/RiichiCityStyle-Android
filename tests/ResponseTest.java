@@ -57,6 +57,11 @@ public final class ResponseTest {
         check(new Hand(fourth).visible[27]==4 && options(fourth).canRon,"ron on last copy after own draw");
         List<Replay> locked=read(begin+"{'type':'reach','actor':1}\n"+cut(1,"9m")+"{'type':'reach_accepted','actor':1}\n"+cycle);
         check(rank(locked.get(4),79).contains("立直后振听") && !options(locked.get(4)).canRon,"permanent furiten");
+        String accepted=begin+"{'type':'reach','actor':1}\n"+cut(1,"9m")+"{'type':'reach_accepted','actor':1}\n"+cycle;
+        for(Replay frame:Arrays.asList(locked.get(3),load(accepted).get(1))){
+            String card=new ScoreCard(new Hand(frame),frame).render();
+            check(card.contains("立直荣和  立直后振听") && card.contains("立直自摸  "),card);
+        }
         String own=origin(false,READY)+play(0,"N")+draw(1,"E")+cut(1,"E")+play(2,"E");
         Replay forbidden=read(own).get(1);
         check(!options(forbidden).canRon && rank(forbidden,79).contains("弃牌振听"),"discard furiten");

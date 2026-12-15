@@ -189,16 +189,23 @@ final class ReleaseClient {
         }
     }
 
-    File download(Context c, ReleaseInfo info, String prefix, Progress progress) throws Exception {
+    static final class Download {
+        final File file;
+        final String route;
+        Download(File file,String route){this.file=file;this.route=route;}
+    }
+
+    Download download(Context c, ReleaseInfo info, String prefix, Progress progress) throws Exception {
         File f = cacheFile(c);
         try {
             try (OutputStream out = new FileOutputStream(f)) { fetch(info, prefix, out, false, progress); }
             catch (IOException | IllegalArgumentException failure) {
                 if (prefix.isEmpty() || cancelled) throw failure;
+                prefix = "";
                 try (OutputStream out = new FileOutputStream(f)) { fetch(info, "", out, false, progress); }
             }
             validate(c, f, info);
-            return f;
+            return new Download(f,prefix);
         } catch (Exception e) {
             f.delete();
             throw e;

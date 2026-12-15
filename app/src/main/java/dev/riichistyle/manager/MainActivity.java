@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
     private String filename, pendingId;
     private List<BackupStore.Entry> entries = Collections.emptyList();
     private boolean busy;
+    private long jobGeneration;
 
     private int dp(int n) { return Math.round(n * getResources().getDisplayMetrics().density); }
     private GradientDrawable surface(int color, int radius) {
@@ -145,16 +146,17 @@ public final class MainActivity extends Activity {
     }
     private interface Job { Runnable work() throws Exception; }
     private void run(String label, Job job) {
+        long token=++jobGeneration;
         update(true,label);
         WORK.execute(() -> {
             try {
                 Runnable success = job.work();
-                runOnUiThread(() -> { if(!isDestroyed() && !isFinishing()) success.run(); });
+                runOnUiThread(() -> { if(token==jobGeneration && !isDestroyed() && !isFinishing()) success.run(); });
             } catch (Exception ex) {
                 String why = ex instanceof SecurityException ? "读取授权已失效，请重新选择文件" :
                     ex instanceof FileNotFoundException ? "找不到文件，请重新选择" :
                     ex.getMessage()==null ? "请检查文件和剩余空间" : ex.getMessage();
-                runOnUiThread(() -> { if(!isDestroyed() && !isFinishing()) {
+                runOnUiThread(() -> { if(token==jobGeneration && !isDestroyed() && !isFinishing()) {
                     update(false,"操作未完成"); dialog("操作未完成",why);
                 }});
             }

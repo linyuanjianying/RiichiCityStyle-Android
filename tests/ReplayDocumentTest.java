@@ -119,6 +119,13 @@ public final class ReplayDocumentTest {
             city("sanma",0,responses,1);
             city("calls",1,responses,2);
         }
+        String ready=ReplayTest.start(false).replace(ReplayTest.hand("1m 9m 1p 2p 3p 5pr 6p 7p 1s 2s 3s E E"),
+                ReplayTest.hand("1p 2p 3p 4p 5p 6p 7p 8p 9p 1s 2s 3s E"));
+        String drawn=(ready+ReplayTest.draw(0,"?")+ReplayTest.cut(0,"S")+ReplayTest.draw(1,"E")).replace('\'', '"');
+        ReplayDocument beforeWin=ReplayDocument.open(stream(drawn),false,1,false);
+        ReplayDocument afterWin=beforeWin.refresh(stream(drawn+"{\"type\":\"hora\",\"actor\":1,\"target\":1}\n"));
+        check(afterWin.latestChanged(beforeWin) && afterWin.frames.get(0).actual().equals("自摸"));
+        check(beforeWin.frames.get(0).actual().isEmpty() && afterWin.frames.get(0).prefix().equals(beforeWin.frames.get(0).prefix()));
         String round=(ReplayTest.start(false)+ReplayTest.draw(0,"?")+ReplayTest.cut(0,"F")+ReplayTest.draw(1,"5sr")).replace('\'', '"');
         String base="\ufeff"+round.replace("\n","\r\n");
         ReplayDocument original=ReplayDocument.open(stream(base),false,1,false);

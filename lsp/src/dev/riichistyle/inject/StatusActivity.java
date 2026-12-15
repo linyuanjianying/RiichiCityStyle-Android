@@ -48,7 +48,7 @@ public final class StatusActivity extends Activity {
     private TextView bridgeStatusView;
     private TextView payloadStatusView;
     private TextView modelStatusView;
-    private TextView modelThreeStatusView, modelFourStatusView;
+    private TextView modelSelectionStatusView;
     private final java.util.concurrent.ExecutorService modelExecutor =
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private TextView embedStatusView;
@@ -184,10 +184,10 @@ public final class StatusActivity extends Activity {
         }
     }
     @Override protected void onPause(){if(fileRack!=null)fileRack.stop();super.onPause();}
-    @Override protected void onDestroy(){if(fileRack!=null)fileRack.stop();generation++;reader.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(fileRack!=null)fileRack.stop();generation++;reader.shutdownNow();modelExecutor.shutdown();super.onDestroy();}
     private void refreshModelStatus() {
-        if (modelThreeStatusView == null) return;
-        modelThreeStatusView.setText("三麻 · " + ModelStore.status(getApplicationContext(), 3)
+        if (modelSelectionStatusView == null) return;
+        modelSelectionStatusView.setText("三麻 · " + ModelStore.status(getApplicationContext(), 3)
                 + "\n四麻 · " + ModelStore.status(getApplicationContext(), 4));
     }
 
@@ -241,6 +241,7 @@ public final class StatusActivity extends Activity {
                 }
                 final String message = outcome;
                 runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) return;
                     refreshModelStatus();
                     recordMessage(message);
                 });
@@ -327,7 +328,7 @@ public final class StatusActivity extends Activity {
         text(statusCard, "游戏内原生装扮暂停。首页模型自检使用固定手牌。", 12, 0xffb7dfcf, 8, false);
         LinearLayout modelCard = card(body, Color.WHITE);
         text(modelCard, "三麻 / 四麻模型", 18, INK, 0, true);
-        modelThreeStatusView = text(modelCard, "", 13, MUTED, 6, false);
+        modelSelectionStatusView = text(modelCard, "", 13, MUTED, 6, false);
         button(modelCard, "导入三麻模型", false, () -> pickModel(3));
         button(modelCard, "导入四麻模型", false, () -> pickModel(4));
         button(modelCard, "启用三麻自定义", false, () -> toggleModel(3, true));

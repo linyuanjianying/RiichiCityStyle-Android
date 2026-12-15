@@ -27,6 +27,8 @@ public final class TurnTest {
         if(n==3)check(report(drawFrame,net,59).contains("按模型排序\n拔北"),"kita id");
         int[] calls={0};
         Hand candidate=new Hand(drawFrame);
+        Review tied=new Review(candidate,drawFrame,net,x->new float[net.outputs],"tied",new String[]{"上","对","下"});
+        check(tied.drill(0,null).equals("切 1p"),"equal scores must prefer the smaller action id");
         float[] original=net.encode(candidate,drawFrame);
         String[] aliases={"上家","对家","下家"};
         Review retry=new Review(candidate,drawFrame,net,x->{

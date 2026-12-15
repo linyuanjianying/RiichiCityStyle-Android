@@ -66,7 +66,9 @@ final class TurnOptions {
         if(options.isEmpty())return new Ranking("",true);
         Option discard=new Option(top.label(),model.index(top.tile));
         options.add(discard);
-        options.sort((a,b)->Float.compare(logits[b.index],logits[a.index]));
+        // Match native_bot action_codec even for equal logits from quantized models.
+        options.sort((a,b)->logits[a.index]==logits[b.index]
+                ? Integer.compare(a.index,b.index) : Float.compare(logits[b.index],logits[a.index]));
         StringJoiner names=new StringJoiner(" ＞ ");
         for(Option o:options)names.add(o.label);
         return new Ranking("特殊动作与首选切牌 · 按模型排序\n"+names+"\n按标准规则推算。立直括号内按模拟宣告后的模型得分排序。\n",

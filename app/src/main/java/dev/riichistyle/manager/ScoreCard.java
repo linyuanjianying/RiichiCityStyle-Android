@@ -19,7 +19,9 @@ final class ScoreCard {
     }
     private void line(StringBuilder b,int[] tiles,int win,int reds,boolean reach,boolean furiten){
         b.append(reach?"立直":closed?"默听":"副露").append("荣和  ");
-        if(furiten)b.append("弃牌振听");else b.append(score(tiles,win,reds,false,reach));
+        if(furiten)b.append("弃牌振听");
+        else if(locked && replay.missedRon)b.append("立直后振听");
+        else b.append(score(tiles,win,reds,false,reach));
         b.append('\n').append(reach?"立直":"").append("自摸  ").append(score(tiles,win,reds,true,reach)).append('\n');
     }
     String render(){
@@ -28,6 +30,7 @@ final class ScoreCard {
         int reds=0;for(int n:hand.red)reds+=n;
         StringBuilder b=new StringBuilder("\n番点参考 · 自摸为合计，未计本场、供托或里宝\n");
         if(replay==null)b.append("按东一局庄家、此前无弃牌估算\n");
+        if(hand.noStandardYaku)b.append("当前自摸  常规役种下无役，未计特殊和牌条件。\n");
         if(hand.shanten<0){
             b.append("当前自摸  ").append(score(hand.tiles,hand.drawn,reds,true,locked)).append('\n');
             return b.toString();

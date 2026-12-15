@@ -82,7 +82,6 @@ final class Akagi {
         return logits;
     }
     int index(int t){return players==4 || t==0?t:t-7;}
-    private int dora(int t){return nextDora(t, players);}
     static int nextDora(int t, int players){
         if(players==3 && (t==0 || t==8))return 8-t;
         return t<27?(t%9==8?t-8:t+1):t==30?27:t==33?31:t+1;

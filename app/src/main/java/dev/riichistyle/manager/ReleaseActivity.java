@@ -334,13 +334,13 @@ public final class ReleaseActivity extends Activity {
                     finishJob(client, label + testSpeed(client, r, proxy) + " KiB/s" + ui.t("（含连接耗时）", "（含連線時間）",
                             " (including connection time)", "（接続時間を含む）"), null, proxy);
                 } else if (mode == 2 && newer) {
-                    File f = client.download(this, r, proxy, n -> runOnUiThread(() -> {
+                    ReleaseClient.Download downloaded = client.download(this, r, proxy, n -> runOnUiThread(() -> {
                         if (job == client) status.setText(label + (n == 100
                                 ? ui.t("校验中…", "驗證中…", "Verifying…", "検証中…")
                                 : ui.t("下载 ", "下載 ", "Downloading ", "ダウンロード中 ") + n + "%"));
                     }));
                     finishJob(client, label + String.format(ui.t("验证通过，请点击「%s」。", "驗證通過，請點選「%s」。",
-                            "Verified. Tap “%s”.", "検証が完了しました。「%s」をタップしてください。"), installLabel()), f, proxy);
+                            "Verified. Tap “%s”.", "検証が完了しました。「%s」をタップしてください。"), installLabel()), downloaded.file, downloaded.route);
                 } else finishJob(client, label + (newer
                         ? ui.t("可下载新版", "可下載新版", "An update is available to download.", "更新版をダウンロードできます。")
                         : ui.t("无需更新", "無需更新", "No update needed.", "更新は不要です。")), null, null);

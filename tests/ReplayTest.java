@@ -59,6 +59,11 @@ public final class ReplayTest {
         String sanma = start(true) + draw(0,"?") + cut(0,"9s") + draw(1,"N") + "{'type':'nukidora','actor':1}\n" + draw(1,"1m");
         Replay c = load(sanma).get(1);
         expect(c.players == 3 && c.kita[0] == 1 && c.seen.equals("9s4z") && c.hand.endsWith("1m"));
+        String handCut=cut(1,"5sr").replace("true","false");
+        reject(first+handCut);
+        expect(load(first+handCut.replace("false","null")).get(0).actual().equals("切 0s"));
+        expect(load(first.replace("5sr","1p")+handCut.replace("5sr","1p")).get(0).actual().equals("手切 1p"));
+        expect(Hand.tileName("0s").equals("赤五条") && Hand.tileName("7z").equals("红中") && Hand.tileName("8z").isEmpty());
         reject(first + cut(1,"5s"));
         reject(first + draw(1,"2m"));
         reject(first.replace("5sr", "?"));
